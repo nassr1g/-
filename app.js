@@ -208,7 +208,15 @@
   // Brand intro animation: "Hi!" -> "Nice to see you" -> site name
   // Slow, deliberate, cinematic timing per request.
   // ========================================================
-  const SITE_NAME = "ᠻ𝘳𝓲ꫀꪀᦔ𝘴' 𝘳ꪮꪮꪑ";
+  let SITE_NAME = "ᠻ𝘳𝓲ꫀꪀᦔ𝘴' 𝘳ꪮꪮꪑ";
+  const SITE_DEFAULT = SITE_NAME;
+  function setSiteName(n) { // the site name shown to this user (part of a custom theme); empty = the original name
+    n = String(n || '').trim() || SITE_DEFAULT;
+    if (n === SITE_NAME) return;
+    SITE_NAME = n; document.title = n;
+    const wb = document.getElementById('welcomeBrand'); if (wb) wb.textContent = n;
+    if (brandMode === 'final' && introDone) brandIntroText.textContent = n;
+  }
 
   function playBrandIntro() {
     const sequence = ['Hi!', 'Nice to see you'];
@@ -3522,6 +3530,7 @@
   function markThemeUI() { document.querySelectorAll('[data-theme-pick]').forEach((b) => b.classList.toggle('active', b.dataset.themePick === curTheme)); }
   function applyTheme(t, animate, force) {
     if (!THEMES[t] && !customs[t]) t = 'default';
+    const cp = customs[t] && FT() && FT().parse(customs[t].v); setSiteName(cp ? cp.site : '');
     const key = keyOf(t);
     if (!force && key === curKey) { markThemeUI(); return; }
     const doc = document.documentElement;
@@ -3539,7 +3548,7 @@
       try { localStorage.setItem('fr_theme', t); } catch (e) {}
       markThemeUI();
     };
-    if (animate && document.startViewTransition && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) document.startViewTransition(run);
+    if (animate && document.startViewTransition && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) { const vt = document.startViewTransition(run); ['ready', 'finished', 'updateCallbackDone'].forEach((k) => { if (vt && vt[k] && vt[k].catch) vt[k].catch(() => {}); }); }
     else if (animate) { doc.classList.add('theme-anim'); run(); setTimeout(() => doc.classList.remove('theme-anim'), 650); }
     else run();
   }
@@ -3555,7 +3564,7 @@
     if (db && myUid) db.ref('users/' + myUid).update({ theme: t, updatedAt: SV() }).catch(() => showSystemError('تعذر حفظ المظهر في حسابك، سيبقى على هذا الجهاز فقط'));
   });
   window.FRThemeHost = {
-    current: () => curTheme, customs: () => customs, apply: applyTheme,
+    current: () => curTheme, customs: () => customs, apply: applyTheme, site: setSiteName,
     save(id, name, v, activate) {
       const up = {}, b = 'users/' + myUid + '/';
       up[b + 'customThemes/' + id] = { name, v }; if (activate) up[b + 'theme'] = id; up[b + 'updatedAt'] = SV();

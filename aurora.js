@@ -43,6 +43,7 @@
   ];
 
   let raf = null, lastDraw = 0;
+  const sp = document.getElementById('settingsPanel'); // settings cover the background: repaint it slowly while they are open
   let visible = true;
   document.addEventListener('visibilitychange', () => {
     visible = !document.hidden;
@@ -51,11 +52,11 @@
 
   function loop(ts) {
     if (!visible) { raf = null; return; }
-    if (ts - lastDraw < 32) { raf = requestAnimationFrame(loop); return; } // ~30fps leaves the CPU/GPU free for scrolling
+    if (ts - lastDraw < (window.FRAuroraSlow || (sp && sp.classList.contains('open')) ? 220 : 32)) { raf = requestAnimationFrame(loop); return; } // ~30fps leaves the CPU/GPU free for scrolling
     lastDraw = ts;
     const t = ts || 0;
 
-    const th = document.documentElement.dataset.theme, gal = th === 'galaxy', A = AUR[th];
+    const th = document.documentElement.dataset.theme, gal = th === 'galaxy', A = AUR[th] || (th === 'custom' ? window.FRCustomAur : null);
     ctx.fillStyle = A ? A.b : BASE;
     ctx.fillRect(0, 0, w, h);
 
@@ -76,7 +77,7 @@
       ctx.fillRect(0, 0, w, h);
     });
 
-    if (gal) drawDust(t);
+    if (gal || (A && A.dust)) drawDust(t);
 
     raf = requestAnimationFrame(loop);
   }
@@ -88,12 +89,13 @@
       const bokeh = i % 4 === 0;
       return { x: Math.random(), y: Math.random(), vx: (Math.random() - 0.3) * 0.000018, vy: -(0.000008 + Math.random() * 0.00002),
         r: bokeh ? 9 + Math.random() * 16 : 1.2 + Math.random() * 2.6, a: bokeh ? 0.10 + Math.random() * 0.12 : 0.45 + Math.random() * 0.5,
-        f: 0.0006 + Math.random() * 0.0016, ph: Math.random() * 6.28, c: DCOL[(Math.random() * DCOL.length) | 0], bokeh };
+        f: 0.0006 + Math.random() * 0.0016, ph: Math.random() * 6.28, ci: (Math.random() * 4) | 0, bokeh };
     });
+    const cols = (window.FRCustomAur && document.documentElement.dataset.theme === 'custom' && window.FRCustomAur.dcol) || DCOL;
     ctx.globalCompositeOperation = 'lighter';
     for (const p of dust) {
       const x = (((p.x + t * p.vx) % 1) + 1) % 1 * w, y = (((p.y + t * p.vy) % 1) + 1) % 1 * h;
-      const a = p.a * (0.55 + 0.45 * Math.sin(t * p.f + p.ph)), [r, g, b] = p.c;
+      const a = p.a * (0.55 + 0.45 * Math.sin(t * p.f + p.ph)), [r, g, b] = cols[p.ci % cols.length];
       const grad = ctx.createRadialGradient(x, y, 0, x, y, p.r);
       grad.addColorStop(0, `rgba(${r},${g},${b},${a})`);
       grad.addColorStop(p.bokeh ? 0.7 : 0.35, `rgba(${r},${g},${b},${p.bokeh ? a * 0.6 : a * 0.35})`);

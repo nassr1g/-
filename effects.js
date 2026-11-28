@@ -214,6 +214,7 @@
     }
     function loop(now) {
       raf = 0; if (!act.size) return;
+      const spn = document.getElementById('settingsPanel'); if (spn && spn.classList.contains('open')) { last = now; raf = requestAnimationFrame(loop); return; } // hidden behind the settings: skip the work
       const dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
       act.forEach((e) => { if (!e.cv.isConnected) { e.setOn(false); return; } e.step(dt); });
       if (act.size) raf = requestAnimationFrame(loop);
@@ -624,7 +625,7 @@
     const f = mk('div', 'fxb'); f.dataset.k = k; parts(f, PN[k]); b.appendChild(f);
     if (k === 'gift') b.appendChild(cover());
     { const de = attachFx(b, null, false, k); decor(b, k, false); de.vis = false; demoFires.push(de); if (tileIO) tileIO.observe(b); }
-    b.appendChild(mk('div', 'msg-text', T[k].n));
+    b.appendChild(mk('div', 'msg-text', 'مرحباً بك'));
     return b;
   }
   function build() {

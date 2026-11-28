@@ -64,3 +64,20 @@ html[data-theme="custom"] .app{background:rgba(var(--p-15-8-24),var(--c-ga,.5))}
 .thm-row{display:flex;gap:6px}.thm-btn{flex:1;padding:8px 6px;border-radius:12px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;color:inherit;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35)}.thm-btn.pri{background:rgba(255,255,255,.3)}.thm-btn:active{transform:scale(.94)}
 .thm-bar{position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:300;max-width:536px;margin:0 auto;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:18px;color:#fff;font-size:13px;background:rgba(14,14,22,.88);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:.5px solid rgba(255,255,255,.3);box-shadow:0 10px 28px rgba(0,0,0,.5)}
 .thm-bar span{flex:1;font-weight:600}.thm-bar button{padding:7px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.1);color:#fff;font-family:inherit;font-weight:700;font-size:12.5px;cursor:pointer}.thm-bar button.ok{background:#fff;color:#111}
+
+/* v2: preview mirrors the real site, stays pinned while scrolling; CSS-only colour wheel; lighter page while editing */
+.cp-prev{position:sticky;top:0;z-index:6;margin:4px 0 10px;border-radius:20px;overflow:hidden;border:1px solid rgba(255,255,255,.18);box-shadow:0 8px 24px rgba(0,0,0,.45);contain:layout paint;color:var(--text-1)}
+.cp-app{background:rgba(var(--p-15-8-24),var(--c-ga,.5))}
+.cp-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;margin:0;background:linear-gradient(120deg,rgba(var(--p-37-22-64),.9),rgba(var(--p-48-25-79),.9));border-bottom:1px solid rgba(var(--p-155-89-182),.14);font-family:var(--font-brand)}
+.cp-pills{display:flex;gap:6px}.cp-pills .pill{padding:4px 10px;font-size:12px;gap:5px}.cp-pills .status-dot{animation:none}
+.cp-brand{font-weight:700;font-size:17px;direction:ltr;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:linear-gradient(100deg,var(--neon-cyan),var(--accent-light) 35%,var(--neon-pink) 65%,var(--neon-cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.cp-body{padding:8px 6px 2px;display:flex;flex-direction:column}.cp-body .msg-row{margin:3px 4px}.cp-body .msg-row.theirs .msg-bubble-shell{max-width:calc(88% - 39px)}.cp-body .msg-bubble{cursor:default;font-size:14px;padding:8px 12px 6px}
+.cp-prev .composer{padding:2px 8px 8px}.cp-in{flex:1;color:rgba(255,255,255,.42);font-size:15px;padding:10px 6px;direction:ltr;text-align:left}
+.cp-prev .icon-btn,.cp-prev .send-btn{pointer-events:none}
+.cp-wheel{background:radial-gradient(circle closest-side,#fff,rgba(255,255,255,0)),conic-gradient(from 90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
+.cp-wheel::after{content:'';position:absolute;inset:0;border-radius:50%;background:#000;opacity:var(--cp-dim,0);pointer-events:none}
+.cp-thumb{z-index:2}
+html.cp-editing .settings{-webkit-backdrop-filter:none;backdrop-filter:none;background:linear-gradient(180deg,var(--bg-2),var(--bg-1))}
+
+/* settings: no backdrop blur (the heaviest layer on phones); near-opaque panel looks the same */
+.settings{-webkit-backdrop-filter:none;backdrop-filter:none;background:linear-gradient(180deg,rgba(var(--p-24-14-40),.97),rgba(var(--p-13-7-22),.985))}

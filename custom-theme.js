@@ -33,9 +33,10 @@
   function parse(v) {
     const p = String(v || '').split('|'), r = (p[0] || '').split(',');
     if (r.length !== 10 || !r.every((x) => /^[0-9a-f]{8}$/i.test(x))) return null;
-    return { roles: r.map(parseHex), sat: clamp(parseInt(p[1], 10) || 100, 0, 150), dust: p[2] === '1' };
+    return { roles: r.map(parseHex), sat: clamp(parseInt(p[1], 10) || 100, 0, 150), dust: p[2] === '1', site: cleanSite(p[3]) };
   }
-  const str = (P) => P.roles.map(hex8).join(',') + '|' + P.sat + '|' + (P.dust ? 1 : 0);
+  const cleanSite = (x) => String(x || '').replace(/[<>|]/g, '').trim().slice(0, 24);
+  const str = (P) => P.roles.map(hex8).join(',') + '|' + P.sat + '|' + (P.dust ? 1 : 0) + '|' + cleanSite(P.site);
 
   function derive(P) {
     const k = P.sat / 100;
@@ -57,7 +58,7 @@
     const d = derive(P); el = el || root;
     Object.keys(d.vars).forEach((n) => el.style.setProperty(n, d.vars[n]));
     if (el !== root) DER.forEach((x) => el.style.setProperty(x[0], x[1]));
-    if (live) { G.FRCustomAur = d.aur; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = d.aur.b; }
+    if (live) { if (G.FRThemeHost && G.FRThemeHost.site) G.FRThemeHost.site(P.site); G.FRCustomAur = d.aur; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = d.aur.b; }
     return d;
   }
   function clear(el) { el = el || root; ORIG.forEach((o) => el.style.removeProperty(o[0])); EXTRA.forEach((n) => el.style.removeProperty(n)); G.FRCustomAur = null; }
@@ -136,7 +137,7 @@
   API.renderCard = function (el, text) {
     el.textContent = ''; const s = parseShare(text); if (!s) { el.textContent = text; return; }
     const c = mk('div', 'thm-card'); c.appendChild(mk('div', 'thm-t', 'ثيم مشارك')); c.appendChild(mk('div', 'thm-n', s.name));
-    const sw = mk('div', 'thm-sw'); [1, 2, 3, 4, 5, 6, 7].forEach((i) => { const d = mk('i'); d.style.background = hex6(s.P.roles[i]); sw.appendChild(d); }); c.appendChild(sw);
+    const sw = mk('div', 'thm-sw'); [1, 2, 3, 4, 5, 6, 7].forEach((i) => { const d = mk('i'); d.style.background = hex6(s.P.roles[i]); sw.appendChild(d); }); c.appendChild(sw); if (s.P.site) c.appendChild(mk('div', 'thm-t', 'اسم الموقع: ' + s.P.site));
     const row = mk('div', 'thm-row'), v = mk('button', 'thm-btn', 'عرض الثيم'), a = mk('button', 'thm-btn pri', 'تطبيق الثيم');
     [v, a].forEach((b) => { b.type = 'button'; b.addEventListener('click', (e) => e.stopPropagation()); });
     v.addEventListener('click', () => showPreview(s)); a.addEventListener('click', () => importApply(s));
@@ -144,43 +145,42 @@
   };
 
   // ---------- editor ----------
-  let D = null, sel = 0, hsv = [0, 0, 0], saved = false, pendingId = null, editId = null, raf = 0, srcField = false;
+  const SITE_DEF = "ᠻ𝘳𝓲ꫀꪀᦔ𝘴' 𝘳ꪮꪮꪑ";
+  let D = null, sel = 0, hsv = [0, 0, 0], saved = false, pendingId = null, editId = null, raf = 0, rt = 0, srcField = false;
+  const SV = {
+    emoji: '<svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6" fill="none"/><circle cx="9" cy="10" r="1.1" fill="currentColor"/><circle cx="15" cy="10" r="1.1" fill="currentColor"/><path d="M8 14.5c1 1.3 2.4 2 4 2s3-.7 4-2" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>',
+    fx: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" fill="none"/><path d="M18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z" fill="currentColor"/></svg>',
+    send: '<svg viewBox="0 0 24 24" width="19" height="19"><path d="M12 19V6.5M6.3 11.7L12 6l5.7 5.7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" width="15" height="15"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M10 19a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>',
+    tick: '<svg viewBox="0 0 24 24" width="16" height="16"><path class="t1" d="M3.5 12.8l4 4L16 8.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path class="t2" d="M10.4 16.2l.8.8L21 8.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>'
+  };
   function init() {
     const grid = $('themeGrid'), box = $('themeEditor'); if (!grid || !box) return;
     box.innerHTML = '<label class="afield"><span>اسم الثيم</span><input id="cpName" maxlength="20" autocomplete="off" placeholder="ثيمي"></label>'
-      + '<div class="cp-prev" id="cpPrev"><div class="cp-hd"><b>اسم الموقع</b><span class="cp-dot"></span></div><div class="cp-body">'
-      + '<div class="msg-row theirs cont"><div class="msg-bubble-shell"><div class="msg-bubble"><div class="msg-text">مرحبًا! هذه معاينة <a class="lnk">رابط</a> <span class="mention">@صديق</span></div><div class="msg-meta">09:35 AM</div></div></div></div>'
-      + '<div class="msg-row mine cont"><div class="msg-bubble-shell"><div class="msg-bubble"><div class="msg-text">رسالتي بألوان الثيم</div><div class="msg-meta">09:36 AM <span class="tick" data-s="read"><svg viewBox="0 0 24 24" width="16" height="16"><path class="t1" d="M3.5 12.8l4 4L16 8.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path class="t2" d="M10.4 16.2l.8.8L21 8.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></span></div></div><div class="reactions-row"><div class="reaction-chip mine"><span>🔥</span><span class="count">2</span></div></div></div></div>'
-      + '</div><div class="cp-comp"><span class="cp-ic"></span><span class="cp-in">اكتب رسالة...</span><span class="cp-send"></span></div></div>'
+      + '<label class="afield"><span>اسم الموقع (يظهر في الأعلى)</span><input id="cpSite" maxlength="24" autocomplete="off" placeholder="اتركه فارغًا لاستخدام الاسم الأصلي"></label>'
+      + '<div class="cp-prev" id="cpPrev"><div class="cp-app"><div class="cp-hd"><b class="cp-brand" id="cpBrand"></b><span class="cp-pills"><i class="pill">' + SV.bell + '</i><i class="pill"><span class="status-dot"></span>3</i></span></div>'
+      + '<div class="cp-body"><div class="msg-row theirs"><div class="avatar msg-avatar">ص</div><div class="msg-bubble-shell"><div class="msg-sender">صديق</div><div class="msg-bubble"><div class="msg-text">هكذا تبدو رسائل الآخرين <a class="lnk">رابط</a> <span class="mention">@أنت</span></div><div class="msg-meta">09:35 AM</div></div></div></div>'
+      + '<div class="msg-row mine"><div class="msg-bubble-shell"><div class="msg-bubble"><div class="msg-text">وهكذا تبدو رسائلك</div><div class="msg-meta">09:36 AM <span class="tick" data-s="read">' + SV.tick + '</span></div></div><div class="reactions-row"><div class="reaction-chip mine"><span>🔥</span><span class="count">2</span></div></div></div></div></div>'
+      + '<div class="composer expanded"><div class="composer-glass"><span class="icon-btn">' + SV.emoji + '</span><span class="icon-btn">' + SV.fx + '</span><div class="composer-input-wrap"><div class="cp-in">Message</div></div><span class="send-btn empty">' + SV.send + '</span></div></div></div></div>'
       + '<div class="cp-warn" id="cpWarn"></div>'
       + '<h4 class="set-sub">ابدأ من ثيم جاهز</h4><div class="cp-start" id="cpStart"></div>'
       + '<h4 class="set-sub">العناصر (اضغط عنصرًا ثم غيّر لونه)</h4><div class="cp-roles" id="cpRoles"></div>'
-      + '<div class="cp-picker"><div class="cp-wheelrow"><div class="cp-wheel" id="cpWheel"><canvas id="cpCv"></canvas><i class="cp-thumb" id="cpThumb"></i></div>'
+      + '<div class="cp-picker"><div class="cp-wheelrow"><div class="cp-wheel" id="cpWheel"><i class="cp-thumb" id="cpThumb"></i></div>'
       + '<div class="cp-side"><label>السطوع <b id="cpVv"></b></label><input type="range" class="cp-rng" id="cpV" min="0" max="100"><label>الشفافية <b id="cpAv"></b></label><input type="range" class="cp-rng" id="cpA" min="0" max="100"><label>الرمز (HEX)</label><input class="cp-hex" id="cpHex" dir="ltr" maxlength="9" placeholder="F72727" autocapitalize="characters" spellcheck="false"></div></div><div class="cp-sw" id="cpSw"></div></div>'
       + '<div class="cp-glob"><label>بهتان الألوان <b id="cpSv"></b></label><input type="range" class="cp-rng" id="cpS" min="0" max="150"></div>'
       + '<button class="notif-toggle" id="cpDust" style="margin-top:10px"><span class="opt-txt"><b>غبار الخلفية المتحرك</b><small>ذرّات ناعمة متوهجة تطفو في الخلفية</small></span><span class="switch"></span></button>'
       + '<button class="abtn primary" id="cpSave" style="margin-top:14px"><span>حفظ وتطبيق</span></button><button class="abtn ghost" id="cpShare"><span>مشاركة في المحادثة</span></button><div class="amsg" id="cpMsg"></div>';
-    const cv = $('cpCv'), wheel = $('cpWheel'), thumb = $('cpThumb'), WS = 160, dpr = Math.min(window.devicePixelRatio || 1, 2);
-    cv.width = cv.height = WS * dpr; cv.style.width = cv.style.height = WS + 'px';
+    const wheel = $('cpWheel'), thumb = $('cpThumb'), WS = 160, prevEl = $('cpPrev');
     const roles = $('cpRoles'), dots = [];
     ROLES.forEach((l, i) => { const b = mk('button', 'cp-role'); b.type = 'button'; const d = mk('i'); dots.push(d); b.appendChild(d); b.appendChild(mk('span', '', l)); b.onclick = () => select(i); roles.appendChild(b); });
     Object.keys(PRE).forEach((k) => { const b = mk('button', 'chipbtn', PRE[k].n); b.type = 'button'; b.onclick = () => { const P = fromPreset(k); D.roles = P.roles; D.sat = 100; D.dust = P.dust; select(sel); commit(); }; $('cpStart').appendChild(b); });
-    SWATCH.forEach((x) => { const b = mk('button', 'cp-s'); b.type = 'button'; b.style.background = '#' + x; b.onclick = () => { const c = parseHex(x); const a = D.roles[sel][3]; D.roles[sel] = [c[0], c[1], c[2], a]; loadHsv(); commit(); }; $('cpSw').appendChild(b); });
-
-    function drawWheel() {
-      const n = cv.width, ctx = cv.getContext('2d'), im = ctx.createImageData(n, n), R = n / 2, d = im.data, V = hsv[2];
-      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-        const dx = x - R + .5, dy = y - R + .5, r = Math.hypot(dx, dy), i = (y * n + x) * 4; if (r > R) continue;
-        const c = hsv2rgb((Math.atan2(dy, dx) / 6.28319 + 1) % 1, r / R, V); d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = r > R - 1.5 ? (R - r) / 1.5 * 255 : 255;
-      }
-      ctx.putImageData(im, 0, 0);
-    }
-    let wheelV = -1;
+    SWATCH.forEach((x) => { const b = mk('button', 'cp-s'); b.type = 'button'; b.style.background = '#' + x; b.onclick = () => { const c = parseHex(x), a = D.roles[sel][3]; D.roles[sel] = [c[0], c[1], c[2], a]; loadHsv(); commit(); }; $('cpSw').appendChild(b); });
+    const cur = () => ({ roles: D.roles, sat: D.sat, dust: D.dust, site: D.site });
     function loadHsv() { const c = D.roles[sel], q = rgb2hsv(c[0], c[1], c[2]); hsv = [q[1] > 0.002 && q[2] > 0.002 ? q[0] : hsv[0], q[1], q[2]]; }
     function setFromHsv() { const c = hsv2rgb(hsv[0], hsv[1], hsv[2]); D.roles[sel] = [c[0], c[1], c[2], D.roles[sel][3]]; }
     function syncPicker() {
-      if (Math.abs(hsv[2] - wheelV) > .004) { wheelV = hsv[2]; drawWheel(); }
       const a = hsv[0] * 6.28319, r = hsv[1] * WS / 2; thumb.style.left = (WS / 2 + Math.cos(a) * r) + 'px'; thumb.style.top = (WS / 2 + Math.sin(a) * r) + 'px';
+      wheel.style.setProperty('--cp-dim', (1 - hsv[2]).toFixed(3));
       const c = D.roles[sel], full = hsv2rgb(hsv[0], hsv[1], 1), V = $('cpV'), A = $('cpA');
       V.value = Math.round(hsv[2] * 100); A.value = Math.round(c[3] * 100); $('cpVv').textContent = V.value + '%'; $('cpAv').textContent = A.value + '%';
       V.style.background = 'linear-gradient(90deg,#000,rgb(' + full + '))';
@@ -191,36 +191,34 @@
     }
     function select(i) { sel = i; loadHsv(); syncPicker(); }
     function warn(d) {
-      const w = [], t = d.T, bg = d.B;
-      if (contrast(t, bg) < 4.5) w.push('تباين النص مع الخلفية ضعيف، قد يصعب القراءة');
-      if (contrast(t, d.S) < 4) w.push('النص غير واضح فوق لون الأسطح والفقاعات');
+      const w = [];
+      if (contrast(d.T, d.B) < 4.5) w.push('تباين النص مع الخلفية ضعيف، قد يصعب القراءة');
+      if (contrast(d.T, d.S) < 4) w.push('النص غير واضح فوق لون الأسطح والفقاعات');
       if (contrast([255, 255, 255], d.A) < 3) w.push('اللون الأساسي فاتح جدًا: نص رسائلك (أبيض) لن يظهر جيدًا');
       const el = $('cpWarn'); el.textContent = w.join(' • '); el.style.display = w.length ? '' : 'none';
     }
-    function refresh() {
-      raf = 0; const P = { roles: D.roles, sat: D.sat, dust: D.dust };
-      const d = apply(P, $('cpPrev'), false); $('cpPrev').style.background = cardBg(P);
-      apply(P, root, true); root.dataset.theme = 'custom'; warn(d);
-    }
-    function commit() { syncPicker(); if (!raf) raf = requestAnimationFrame(refresh); }
-    function pt(e) { const r = cv.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2, R = r.width / 2; hsv[0] = (Math.atan2(dy, dx) / 6.28319 + 1) % 1; hsv[1] = Math.min(1, Math.hypot(dx, dy) / R); setFromHsv(); commit(); }
+    function prevApply() { raf = 0; const P = cur(), d = apply(P, prevEl, false); prevEl.style.background = cardBg(P); $('cpBrand').textContent = P.site || SITE_DEF; warn(d); }
+    function rootApply() { rt = 0; apply(cur(), root, true); root.dataset.theme = 'custom'; }
+    function commit() { syncPicker(); if (!raf) raf = requestAnimationFrame(prevApply); clearTimeout(rt); rt = setTimeout(rootApply, 220); }
+    function pt(e) { const r = wheel.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2; hsv[0] = (Math.atan2(dy, dx) / 6.28319 + 1) % 1; hsv[1] = Math.min(1, Math.hypot(dx, dy) / (r.width / 2)); setFromHsv(); commit(); }
     let dragging = false;
-    wheel.addEventListener('pointerdown', (e) => { dragging = true; wheel.setPointerCapture(e.pointerId); pt(e); e.preventDefault(); });
+    wheel.addEventListener('pointerdown', (e) => { dragging = true; try { wheel.setPointerCapture(e.pointerId); } catch (er) {} pt(e); e.preventDefault(); });
     wheel.addEventListener('pointermove', (e) => { if (dragging) pt(e); });
     ['pointerup', 'pointercancel'].forEach((ev) => wheel.addEventListener(ev, () => { dragging = false; }));
     $('cpV').oninput = (e) => { hsv[2] = e.target.value / 100; setFromHsv(); commit(); };
     $('cpA').oninput = (e) => { D.roles[sel][3] = e.target.value / 100; commit(); };
     $('cpS').oninput = (e) => { D.sat = +e.target.value; commit(); };
     $('cpDust').onclick = () => { D.dust = !D.dust; commit(); };
+    $('cpSite').oninput = (e) => { D.site = cleanSite(e.target.value); commit(); };
     $('cpHex').oninput = (e) => { const c = parseHex(e.target.value); if (!c) return; D.roles[sel] = [c[0], c[1], c[2], c[3] == null ? D.roles[sel][3] : c[3]]; const q = rgb2hsv(c[0], c[1], c[2]); hsv = [q[1] > .002 && q[2] > .002 ? q[0] : hsv[0], q[1], q[2]]; srcField = true; commit(); srcField = false; };
-    $('cpName').oninput = () => {};
     $('cpSave').onclick = () => {
       const name = ($('cpName').value || '').replace(/[<>|]/g, '').trim().slice(0, 20) || 'ثيمي', id = editId || newId();
       if (!editId && Object.keys(H().customs()).length >= MAXC) { H().toast('وصلت للحد الأقصى من الثيمات (' + MAXC + ')', true); return; }
-      H().save(id, name, str(D), true); saved = true; H().apply(id, false, true); H().toast('تم حفظ الثيم «' + name + '» في حسابك');
+      clearTimeout(rt); rt = 0;
+      H().save(id, name, str(cur()), true); saved = true; H().apply(id, false, true); H().toast('تم حفظ الثيم «' + name + '» في حسابك');
       $('setBack').click();
     };
-    $('cpShare').onclick = () => { H().send(shareText($('cpName').value || 'ثيمي', str(D))); H().toast('تم إرسال الثيم إلى المحادثة'); };
+    $('cpShare').onclick = () => { H().send(shareText($('cpName').value || 'ثيمي', str(cur()))); H().toast('تم إرسال الثيم إلى المحادثة'); };
 
     const newBtn = mk('button', 'theme-card tc-new'); newBtn.type = 'button'; newBtn.dataset.go = 'themeedit';
     const tp = mk('span', 'tp tp-new'); tp.appendChild(mk('b', '', '+')); newBtn.appendChild(tp); newBtn.appendChild(mk('b', '', 'ثيم جديد')); grid.appendChild(newBtn);
@@ -228,14 +226,19 @@
       const id = pendingId; pendingId = null;
       if (!id && Object.keys(H().customs()).length >= MAXC) { e.stopPropagation(); H().toast('وصلت للحد الأقصى من الثيمات المخصصة (' + MAXC + ')', true); return; }
       const t = id && H().customs()[id], P = t && parse(t.v);
-      if (P) { D = P; editId = id; $('cpName').value = t.name; }
-      else { const cur = H().current(), ct = H().customs()[cur], base = ct && parse(ct.v); D = base || fromPreset(PRE[cur] ? cur : 'default'); editId = null; $('cpName').value = ''; }
-      D = { roles: D.roles.map((c) => c.slice()), sat: D.sat, dust: D.dust };
-      saved = false; API.editing = true; sel = 0; loadHsv(); wheelV = -1; select(0); commit(); box.parentNode.scrollTop = 0;
+      let B;
+      if (P) { B = P; editId = id; $('cpName').value = t.name; }
+      else { const c = H().current(), ct = H().customs()[c], base = ct && parse(ct.v); B = base || fromPreset(PRE[c] ? c : 'default'); editId = null; $('cpName').value = ''; }
+      D = { roles: B.roles.map((c) => c.slice()), sat: B.sat, dust: B.dust, site: B.site || '' };
+      $('cpSite').value = D.site;
+      root.classList.add('cp-editing'); G.FRAuroraSlow = true;   // lighter page while editing: no blur layer, slow background
+      saved = false; API.editing = true; sel = 0; loadHsv(); select(0); prevApply(); box.parentNode.scrollTop = 0;
     });
     new MutationObserver(() => {
       if (box.parentNode.classList.contains('active') || !API.editing) return;
-      API.editing = false; if (!saved) H().apply(H().current(), false, true);
+      API.editing = false; root.classList.remove('cp-editing'); G.FRAuroraSlow = false;
+      clearTimeout(rt); rt = 0; if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (!saved) H().apply(H().current(), false, true);
     }).observe(box.parentNode, { attributes: true, attributeFilter: ['class'] });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bar) endPreview(true); });
     renderList();
