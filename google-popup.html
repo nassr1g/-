@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>تسجيل الدخول بحساب Google</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0f0818;color:#f3eefc;font-family:'Noto Sans Arabic',Tahoma,Arial,sans-serif;text-align:center}
+  .b{max-width:320px;padding:24px}.s{width:34px;height:34px;margin:0 auto 16px;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:r .8s linear infinite}
+  @keyframes r{to{transform:rotate(360deg)}}p{line-height:1.9;font-size:14px;margin:0 0 14px}.e{color:#ff8da0}
+  button{display:none;padding:10px 26px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.08);color:#fff;font:inherit;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="b"><div class="s" id="s"></div><p id="m">جارٍ فتح صفحة Google...</p><button id="c" onclick="window.close()">إغلاق</button></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+/* Floating Google sign-in window.
+   It runs the redirect flow INSIDE this small window (no dependency on apis.google.com, which is what the built-in
+   popup flow needs and what is blocked/slow on some networks). When the user comes back here the account is saved
+   in the shared browser storage, the main page notices it by itself, and this window closes. */
+(function () {
+  var cfg = { apiKey: "AIzaSyDTVX_LM8wtrgAGgCzFAOVb5AV5d_ieI9k", authDomain: "friends-room-topaz.vercel.app", databaseURL: "https://otaku2-e2764-default-rtdb.firebaseio.com", projectId: "otaku2-e2764", appId: "1:1006295063792:web:c848a9714ee3ada87af635" };
+  var m = document.getElementById('m'), s = document.getElementById('s'), c = document.getElementById('c');
+  function tell(o) {
+    o.frg = 1;
+    try { if (window.BroadcastChannel) { var b = new BroadcastChannel('fr-google'); b.postMessage(o); setTimeout(function () { b.close(); }, 500); } } catch (e) {}
+    try { if (window.opener) window.opener.postMessage(o, location.origin); } catch (e) {}
+  }
+  function fail(e) {
+    var code = (e && e.code) || '', msg = 'تعذر تسجيل الدخول' + (code ? ' (' + code + ')' : '') + '.';
+    if (code === 'auth/unauthorized-domain') msg = 'نطاق الموقع غير مضاف في Firebase ← Authentication ← Settings ← Authorized domains.';
+    else if (code === 'auth/operation-not-allowed') msg = 'تسجيل الدخول بـ Google غير مفعّل في Firebase ← Authentication ← Sign-in method.';
+    else if (code === 'auth/network-request-failed') msg = 'تعذر الاتصال بخوادم Google. تحقق من الشبكة ثم أعد المحاولة.';
+    else if (code === 'auth/account-exists-with-different-credential') msg = 'هذا البريد مرتبط بطريقة دخول أخرى (بريد وكلمة مرور).';
+    s.style.display = 'none'; m.className = 'e'; m.textContent = msg; c.style.display = 'inline-block'; tell({ err: msg });
+  }
+  function done() { s.style.display = 'none'; m.textContent = 'تم تسجيل الدخول. تُغلق هذه النافذة...'; tell({ ok: 1 }); setTimeout(function () { window.close(); }, 700); }
+  try {
+    firebase.initializeApp(cfg); var auth = firebase.auth(); auth.languageCode = 'ar';
+    if (sessionStorage.getItem('frg') === '1') {          // coming back from Google
+      sessionStorage.removeItem('frg'); m.textContent = 'جارٍ إكمال تسجيل الدخول...';
+      auth.getRedirectResult().then(function (r) { if ((r && r.user) || auth.currentUser) done(); else fail({ code: 'auth/no-result' }); }, fail);
+    } else {                                              // first load: go to Google
+      sessionStorage.setItem('frg', '1');
+      var p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
+      auth.signInWithRedirect(p).catch(fail);
+    }
+  } catch (e) { fail(e); }
+})();
+</script>
+</body>
+</html>

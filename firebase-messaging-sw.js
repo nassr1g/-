@@ -89,7 +89,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin === self.location.origin) {
-    if (url.pathname.indexOf('/api/') === 0 || url.pathname.indexOf('/__/') === 0) return; // server calls & auth handler: never cached
+    if (url.pathname.indexOf('/api/') === 0 || url.pathname.indexOf('/__/') === 0 || url.pathname === '/google-popup.html') return; // server calls, auth handler and the Google sign-in window: never cached
     if (req.mode === 'navigate') { event.respondWith(networkFirst(event, req, '/index.html', NET_TIMEOUT, () => { if (event.resultingClientId) staleClients.add(event.resultingClientId); })); return; }
     if (event.clientId && staleClients.has(event.clientId)) { event.respondWith(savedFirst(event, req)); return; }
     event.respondWith(networkFirst(event, req, null, 8000));

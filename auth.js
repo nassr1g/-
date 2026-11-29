@@ -322,18 +322,32 @@ window.FRNav = (() => {
   }
 
   // ---------------- login / signup / forgot / google ----------------
-  async function googleLogin() {
-    const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
-    try { await auth.signInWithPopup(p); } // the floating Google window; the page itself never navigates away
-    catch (e) {
-      if (e.code === 'auth/cancelled-popup-request') return;
-      if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') {
-        const pane = overlay.querySelector('.auth-pane.active');
-        if (pane && !pane.querySelector('.g-redir')) { const b = el('button', 'alink g-redir', 'المتابعة في صفحة Google بدل النافذة'); b.onclick = () => auth.signInWithRedirect(p); pane.querySelector('[data-msg]').before(b); }
-        throw { message: 'منع المتصفح النافذة المنبثقة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم اضغط الزر مرة أخرى.' };
-      }
-      throw e;
+  // Google sign-in in a small floating window (google-popup.html runs the redirect flow inside it).
+  let gch = null;
+  function offerRedirect() {
+    const pane = overlay.querySelector('.auth-pane.active');
+    if (pane && !pane.querySelector('.g-redir')) {
+      const b = el('button', 'alink g-redir', 'المتابعة في صفحة Google بدل النافذة');
+      b.onclick = () => { const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); auth.signInWithRedirect(p); };
+      pane.querySelector('[data-msg]').before(b);
     }
+  }
+  function watchGoogle() {
+    if (gch || !window.BroadcastChannel) return;
+    gch = new BroadcastChannel('fr-google');
+    gch.onmessage = (e) => {
+      const m = e.data || {};
+      if (m.err) say(M(), m.err, 'err');
+      else if (m.ok) setTimeout(() => { if (!started && !auth.currentUser) location.reload(); }, 7000); // the saved account is picked up after a reload if the live sync was missed
+    };
+  }
+  function googleLogin() {
+    const W = 480, Hh = 700, l = Math.max(0, Math.round(((window.screenX || 0) + (window.outerWidth - W) / 2))), t = Math.max(0, Math.round(((window.screenY || 0) + (window.outerHeight - Hh) / 2)));
+    const w = window.open('/google-popup.html', 'fr_google', 'popup=yes,width=' + W + ',height=' + Hh + ',left=' + l + ',top=' + t);
+    if (!w) { offerRedirect(); throw { message: 'منع المتصفح النافذة المنبثقة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم اضغط الزر مرة أخرى.' }; }
+    watchGoogle();
+    say(M(), 'أكمل تسجيل الدخول في نافذة Google، وستُغلق وحدها عند الانتهاء.', 'ok');
+    try { w.focus(); } catch (e) {}
   }
   function bindAuthUI() {
     overlay.addEventListener('click', (e) => {

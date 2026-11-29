@@ -1656,6 +1656,31 @@
     }, t1);
   }
 
+  // Fast content swap (used when a message is deleted for everyone): fade out, morph to the new size, fade in (~0.35s).
+  function quickSwap(bubble, mutate, done) {
+    if (bubble._swapping) { bubble._queued = () => quickSwap(bubble, mutate, done); return; }
+    bubble._swapping = true;
+    const kids = () => Array.from(bubble.children);
+    kids().forEach((k) => { k.style.transition = 'opacity .11s ease'; k.style.opacity = '0'; });
+    setTimeout(() => {
+      const h0 = bubble.offsetHeight, w0 = bubble.offsetWidth;
+      mutate();
+      kids().forEach((k) => { k.style.opacity = '0'; });
+      const h1 = bubble.offsetHeight, w1 = bubble.offsetWidth;
+      bubble.style.overflow = 'hidden'; bubble.style.height = h0 + 'px'; bubble.style.width = w0 + 'px'; void bubble.offsetWidth;
+      bubble.style.transition = 'height .2s cubic-bezier(.2,.8,.3,1), width .2s cubic-bezier(.2,.8,.3,1), opacity .3s ease';
+      bubble.style.height = h1 + 'px'; bubble.style.width = w1 + 'px';
+      kids().forEach((k) => { k.style.transition = 'opacity .18s ease .05s'; k.style.opacity = '1'; });
+      setTimeout(() => {
+        bubble.style.height = bubble.style.width = bubble.style.overflow = bubble.style.transition = '';
+        kids().forEach((k) => { k.style.transition = ''; k.style.opacity = ''; });
+        bubble._swapping = false;
+        if (done) done();
+        if (bubble._queued) { const q = bubble._queued; bubble._queued = null; q(); }
+      }, 240);
+    }, 110);
+  }
+
   function updateExistingMessage(key, data) {
     const entry = allMessagesByKey.get(key);
     if (!entry) return;
@@ -1703,7 +1728,7 @@
         const e2 = allMessagesByKey.get(key), nb = e2 && e2.el.querySelector('.msg-bubble');
         if (nb) { nb.style.opacity = '0'; nb.style.transition = 'opacity .45s ease'; requestAnimationFrame(() => requestAnimationFrame(() => { nb.style.opacity = ''; setTimeout(() => { nb.style.transition = ''; }, 500); })); }
       });
-      else swapBubble(bubble, mutDel, doneDel, { fadeOthers: true });
+      else quickSwap(bubble, mutDel, doneDel);
       return;
     }
 
@@ -2705,16 +2730,15 @@
     try { localStorage.setItem(LS_HIDDEN_KEY, JSON.stringify([...hiddenKeys].slice(-3000))); } catch (e) {}
   }
 
-  function vanishRow(row) {
+  function vanishRow(row) { // the row closes smoothly (height + fade), compositor friendly
     row.style.maxHeight = row.offsetHeight + 'px';
     row.style.overflow = 'hidden';
     void row.offsetHeight;
-    row.style.transition = 'max-height .38s cubic-bezier(.4,0,.2,1), opacity .3s ease, margin .38s ease, transform .38s ease';
+    row.style.transition = 'max-height .26s cubic-bezier(.4,0,.2,1), opacity .2s ease, margin .26s ease';
     row.style.maxHeight = '0px';
     row.style.opacity = '0';
     row.style.margin = '0 4px';
-    row.style.transform = 'scale(.94)';
-    setTimeout(() => { row.remove(); scheduleRegroup(); }, 420);
+    setTimeout(() => { row.remove(); scheduleRegroup(); }, 280);
   }
 
   function dropMessageLocally(key, fancy) {
@@ -2725,7 +2749,7 @@
   }
 
   function hideLocally(keys) {
-    keys.forEach((k, i) => { hiddenKeys.add(k); setTimeout(() => dropMessageLocally(k, true), i * 70); });
+    keys.forEach((k, i) => { hiddenKeys.add(k); setTimeout(() => dropMessageLocally(k, true), i * 40); });
     persistHidden();
   }
 
@@ -2739,10 +2763,10 @@
       const r = allMessagesByKey.get(k).el.getBoundingClientRect();
       if (r.bottom > wr.top && r.top < wr.bottom) vis.push(k); else dropMessageLocally(k);
     });
-    vis.reverse().forEach((k, i) => setTimeout(() => dropMessageLocally(k, true), i * 80));
+    vis.reverse().forEach((k, i) => setTimeout(() => dropMessageLocally(k, true), i * 45));
     unseenNewCount = 0;
     updateJumpBtn();
-    setTimeout(() => { if (!allMessagesByKey.size) welcomeCard.style.display = ''; }, vis.length * 80 + 1200);
+    setTimeout(() => { if (!allMessagesByKey.size) welcomeCard.style.display = ''; }, vis.length * 45 + 700);
   }
 
   function openActionSheet(title, desc, actions) {
@@ -3154,55 +3178,14 @@
     openActionSheet('حذف ' + keys.length + (keys.length === 1 ? ' رسالة' : ' رسائل'), '', actions);
   }
 
-  // Telegram-style disappearance: the whole bubble crumbles into dust (swept left->right), then the row collapses
+  // Quick, smooth exit (no particles): the bubble slides a little toward its edge, shrinks and fades; then the row closes.
   function dustVanish(row, done) {
-    const bubble = row.querySelector('.msg-bubble');
-    if (!bubble) { done(); return; }
-    const rr = row.getBoundingClientRect(), br = bubble.getBoundingClientRect();
-    const M = 80, dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const W = Math.ceil(rr.width + M * 2), H = Math.ceil(rr.height + M * 2);
-    const cv = document.createElement('canvas');
-    cv.className = 'dust-canvas';
-    cv.width = W * dpr; cv.height = H * dpr;
-    cv.style.cssText = 'position:absolute;pointer-events:none;z-index:7;left:' + (-M) + 'px;top:' + (-M) + 'px;width:' + W + 'px;height:' + H + 'px;';
-    row.appendChild(cv);
-    const ctx = cv.getContext('2d');
-    ctx.scale(dpr, dpr);
-    const isMine = row.classList.contains('mine'), dv = getComputedStyle(document.documentElement).getPropertyValue(isMine ? '--dust-mine' : '--dust-theirs').trim();
-    const pal = dv ? dv.split('|') : (isMine
-      ? ['138,79,192', '107,63,168', '79,47,133', '170,120,225', '243,238,252']
-      : ['48,25,79', '29,18,48', '80,50,130', '155,89,182', '243,238,252']);
-    const bx = br.left - rr.left + M, by = br.top - rr.top + M, bw = br.width, bh = br.height;
-    const SWEEP = 760, LIFE = 760;
-    const n = Math.max(160, Math.min(900, Math.round(bw * bh / 12)));
-    const parts = [];
-    for (let i = 0; i < n; i++) {
-      const f = Math.random();
-      parts.push({
-        x: bx + f * bw, y: by + Math.random() * bh, c: pal[(Math.random() * pal.length) | 0],
-        s: 1.2 + Math.random() * 2.4, dx: 14 + Math.random() * 70, dy: -(8 + Math.random() * 60) + (Math.random() - .5) * 30,
-        d: ((f * 100 + 6) / 112) * SWEEP * .93 + Math.random() * 50
-      });
-    }
-    row.querySelectorAll('.msg-sender,.reactions-row,.msg-avatar').forEach((e) => { e.style.transition = 'opacity .35s ease'; e.style.opacity = '0'; });
-    const t0 = performance.now(), total = SWEEP + LIFE + 60;
-    (function frame(now) {
-      const el = Math.max(0, now - t0);
-      const edge = (el / (SWEEP * .93)) * 112 - 12;
-      const m = 'linear-gradient(90deg, transparent ' + edge + '%, #000 ' + (edge + 12) + '%)';
-      bubble.style.webkitMaskImage = m; bubble.style.maskImage = m;
-      ctx.clearRect(0, 0, W, H);
-      for (let i = 0; i < parts.length; i++) {
-        const q = parts[i], t = (el - q.d) / LIFE;
-        if (t <= 0 || t >= 1) continue;
-        const e = 1 - (1 - t) * (1 - t);
-        ctx.globalAlpha = (1 - t * t) * .9;
-        ctx.fillStyle = 'rgb(' + q.c + ')';
-        ctx.fillRect(q.x + q.dx * e, q.y + q.dy * e, q.s, q.s);
-      }
-      if (el < total) requestAnimationFrame(frame);
-      else { bubble.style.opacity = '0'; cv.remove(); done(); }
-    })(t0);
+    const shell = row.querySelector('.msg-bubble-shell');
+    if (!shell || !shell.animate) { done(); return; }
+    const dir = row.classList.contains('mine') ? -1 : 1; // RTL page: my messages sit on the left
+    row.querySelectorAll('.msg-avatar,.reactions-row,.reply-swipe-icon').forEach((e) => { e.style.transition = 'opacity .15s ease'; e.style.opacity = '0'; });
+    shell.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(' + dir * 24 + 'px) scale(.9)', opacity: 0 }], { duration: 210, easing: 'cubic-bezier(.4,0,.8,.4)', fill: 'forwards' });
+    setTimeout(done, 170); // the row starts closing while the last of the fade plays
   }
 
   // ---------- back button: close soft overlays first, otherwise ask before leaving ----------
