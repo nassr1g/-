@@ -3557,7 +3557,8 @@
     if (FT()) { FT().renderList(); if (FT().busy()) return; }
     applyTheme((p && p.theme) || 'default', animate);
   }
-  $('themeGrid').addEventListener('click', (e) => {
+  const themeGridEl = $('themeGrid'); // null when an older cached index.html is served together with this file
+  if (themeGridEl) themeGridEl.addEventListener('click', (e) => {
     const b = e.target.closest('[data-theme-pick]'); if (!b) return;
     const t = b.dataset.themePick; if (t === curTheme) return;
     applyTheme(t, true);
