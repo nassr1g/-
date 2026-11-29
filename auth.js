@@ -84,7 +84,7 @@ window.FRNav = (() => {
   const clean = (s) => String(s || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
   const deb = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
-  let auth, db, O = {}, user = null, profile = null, started = false, sid = '';
+  let auth, db, O = {}, user = null, profile = null, started = false, sid = '', signingOut = false;
   let lastClose = {}, verifyTimer = null, stopSess = null, cardS = null, suPhoto = null, acPhoto, resendAt = 0, stack = ['main'];
   const users = new Map();
   const overlay = $('authOverlay'), tabs = $('authTabs'), SP = $('settingsPanel');
@@ -101,6 +101,7 @@ window.FRNav = (() => {
   function show(name) {
     const old = overlay.querySelector('.auth-pane.active'); if (old) old.classList.remove('active');
     const nx = overlay.querySelector('[data-pane="' + name + '"]');
+    if (name === 'loading' && nx._retry) { nx.innerHTML = nx._html; nx._retry = false; }
     nx.style.setProperty('--dx', (name === 'signup' ? -26 : 26) + 'px');
     nx.classList.add('active');
     const isTab = name === 'login' || name === 'signup';
@@ -185,20 +186,38 @@ window.FRNav = (() => {
   function start(o) {
     O = o; db = o.db; auth = firebase.auth(); auth.languageCode = 'ar';
     bindAuthUI(); bindSettings(); show('loading');
-    auth.getRedirectResult().catch((e) => { show('login'); say(M(), errText(e), 'err'); });
+    // A failure here (blocked / slow Google endpoints) must never throw a signed-in user back to the login page.
+    auth.getRedirectResult().catch((e) => {
+      console.warn('redirect result', e && e.code);
+      if (started || auth.currentUser || !e || !e.code || e.code === 'auth/network-request-failed' || e.code === 'auth/internal-error' || e.code === 'auth/timeout') return;
+      show('login'); say(M(), errText(e), 'err');
+    });
+    // Offline-first start: if this device already holds the profile of a signed-in account, open the chat at once.
+    // Firebase Auth's own start-up needs googleapis.com (token refresh): on some networks that hangs for a long time,
+    // so we do not wait for it. The real user object replaces the placeholder as soon as Auth answers.
+    (async () => {
+      try {
+        const prof = await ST.getMeta('profile'), a = await ST.getMeta('auth');
+        if (started || !prof || !a || !a.uid || a.uid !== prof.uid) return;
+        user = { uid: a.uid, email: a.email || '', emailVerified: true, providerData: (a.providers || []).map((p) => ({ providerId: p })), refreshToken: a.refreshToken, _stub: true };
+        profile = prof; finishReady(false);
+      } catch (e) {}
+    })();
     auth.onAuthStateChanged(handleUser);
     auth.onIdTokenChanged(() => { if (started && user) saveSession(); });
-    // safety net: never sit on the spinner. If nothing answered in 12s, open from the saved profile or say what is wrong.
-    setTimeout(async () => {
+    // safety net: never sit on the spinner. Do not push the user to the login page (he may be signed in): offer a retry instead.
+    setTimeout(() => {
       if (started || !overlay.querySelector('.auth-pane.active[data-pane="loading"]')) return;
-      const cu = auth.currentUser, cached = await ST.getMeta('profile');
-      if (cu && cached && cached.uid === cu.uid) { user = cu; profile = cached; finishReady(false); return; }
-      show('login'); say(M(), 'تعذر الاتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة.', 'err');
+      showRetry('الاتصال بخوادم الدخول بطيء أو محجوب على شبكتك الحالية. أعد المحاولة، وإن كنت قد سجّلت الدخول سابقًا فسيفتح الموقع بالنسخة المحفوظة فور توفر الاتصال.');
     }, 12000);
     window.addEventListener('online', () => { if (!started && auth.currentUser) handleUser(auth.currentUser); });
   }
   async function handleUser(u) {
-    if (started) { if (!u) location.reload(); return; }
+    if (started) {
+      if (u) { user = u; saveSession(); u.getIdTokenResult().then((tr) => { if (!tr.claims.email_verified) return u.getIdToken(true); }).catch(() => {}); return; }
+      if (signingOut) { location.reload(); return; }
+      verifySession(); return;
+    }
     clearInterval(verifyTimer); user = u;
     if (!u) {
       try { await ST.wipe(); } catch (e) {} // nobody is signed in: no private data may stay on the device
@@ -228,18 +247,40 @@ window.FRNav = (() => {
       if (!profile) { prepSetup(); show('setup'); return; }
       finishReady(false);
     } catch (e) {
-      console.warn(e); show('login');
-      say(M(), isOnline() ? errText(e) : 'لا يوجد اتصال بالإنترنت. يلزم الاتصال مرة واحدة على الأقل لتسجيل الدخول على هذا الجهاز، وسيُكمل الموقع تلقائيًا عند عودته.', 'err');
+      console.warn(e);
+      showRetry(isOnline() ? 'تعذر الاتصال بالخادم الآن (' + errText(e) + '). قد تكون الشبكة بطيئة أو محجوبة. أعد المحاولة.' : 'لا يوجد اتصال بالإنترنت. يلزم الاتصال مرة واحدة على الأقل لتسجيل الدخول على هذا الجهاز، وسيُكمل الموقع تلقائيًا عند عودته.');
     }
   }
   // what the offline start and the background sender need to know about this account
   function saveSession() {
     try {
       ST.setMeta('profile', profile);
+      if (user._stub) return; // placeholder: keep the real data saved earlier
       const o = firebase.app().options;
-      ST.setMeta('auth', { uid: user.uid, refreshToken: user.refreshToken, apiKey: o.apiKey, dbUrl: o.databaseURL });
+      ST.setMeta('auth', { uid: user.uid, refreshToken: user.refreshToken, apiKey: o.apiKey, dbUrl: o.databaseURL, email: user.email || '', providers: (user.providerData || []).map((p) => p.providerId) });
     } catch (e) {}
   }
+  // Auth reported "no user" although the app is running: sign out only if the server really rejects the saved session.
+  async function verifySession() {
+    try {
+      const a = await ST.getMeta('auth');
+      if (!a || !a.refreshToken) { location.reload(); return; }
+      const r = await tmo(fetch('https://securetoken.googleapis.com/v1/token?key=' + encodeURIComponent(a.apiKey), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(a.refreshToken) }), 12000);
+      if (r.status === 400) { location.reload(); return; }
+    } catch (e) {}
+    toast('تعذر تأكيد جلستك الآن بسبب الشبكة. تعمل الرسائل المحفوظة، وحدّث الصفحة عند استقرار الاتصال.');
+  }
+  // spinner screen -> message + retry (never the login form for someone who may already be signed in)
+  function showRetry(msg) {
+    show('loading');
+    const pane = overlay.querySelector('[data-pane="loading"]'); if (!pane._html) pane._html = pane.innerHTML;
+    pane._retry = true; pane.textContent = '';
+    const p = el('p', '', msg); p.style.cssText = 'text-align:center;line-height:1.8;margin:14px 0;font-size:13px;color:var(--text-2)';
+    const b = el('button', 'abtn primary'); b.appendChild(el('span', '', 'إعادة المحاولة')); b.onclick = () => location.reload();
+    const l = el('button', 'alink', 'تسجيل الدخول بحساب'); l.onclick = () => show('login');
+    pane.appendChild(p); pane.appendChild(b); pane.appendChild(l);
+  }
+
   // Server-side mail first (api/send-verification, needs SMTP env vars); falls back to Firebase's own mail.
   async function mail(type, body, authed) {
     const h = { 'Content-Type': 'application/json' };
@@ -276,16 +317,21 @@ window.FRNav = (() => {
     try { if (started && sid) await tmo(db.ref('sessions/' + user.uid + '/' + sid).remove(), 6000); } catch (e) {}
     try { await ST.wipe(); } catch (e) {}   // private data never stays on the device after sign-out
     try { localStorage.removeItem(LS_SID); if (note) sessionStorage.setItem('fr_note', note); } catch (e) {}
-    await auth.signOut();
+    signingOut = true; try { await auth.signOut(); } catch (e) {}
+    location.reload();
   }
 
   // ---------------- login / signup / forgot / google ----------------
   async function googleLogin() {
     const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
-    try { await auth.signInWithPopup(p); }
+    try { await auth.signInWithPopup(p); } // the floating Google window; the page itself never navigates away
     catch (e) {
-      if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') return auth.signInWithRedirect(p);
       if (e.code === 'auth/cancelled-popup-request') return;
+      if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') {
+        const pane = overlay.querySelector('.auth-pane.active');
+        if (pane && !pane.querySelector('.g-redir')) { const b = el('button', 'alink g-redir', 'المتابعة في صفحة Google بدل النافذة'); b.onclick = () => auth.signInWithRedirect(p); pane.querySelector('[data-msg]').before(b); }
+        throw { message: 'منع المتصفح النافذة المنبثقة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم اضغط الزر مرة أخرى.' };
+      }
       throw e;
     }
   }
@@ -442,6 +488,7 @@ window.FRNav = (() => {
     });
   }
   async function reauth(pw) {
+    if (!user.reauthenticateWithCredential) throw { message: 'انتظر حتى يكتمل الاتصال بالخادم ثم أعد المحاولة' };
     if (hasPw()) {
       if (!pw) throw { message: 'أدخل كلمة المرور الحالية' };
       await user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, pw));
