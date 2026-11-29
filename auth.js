@@ -109,6 +109,7 @@ window.FRNav = (() => {
     if (isTab) { tabs.dataset.active = name; tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name)); }
     overlay.querySelectorAll('[data-msg]').forEach((m) => say(m, ''));
     overlay.style.display = ''; overlay.classList.remove('hide');
+    if (isTab) setTimeout(() => { try { prewarmGoogle().catch(() => {}); } catch (e) {} }, 300); // Google's chooser is prepared in the background
   }
   function setHint(h, t, c) { h.textContent = t || ''; h.className = c || ''; }
   const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; };
@@ -313,11 +314,18 @@ window.FRNav = (() => {
     })();
   }
   async function logout(note) {
-    try { if (started && O.beforeSignOut) await O.beforeSignOut(); } catch (e) {}
-    try { if (started && sid) await tmo(db.ref('sessions/' + user.uid + '/' + sid).remove(), 6000); } catch (e) {}
-    try { await ST.wipe(); } catch (e) {}   // private data never stays on the device after sign-out
+    if (signingOut) return; signingOut = true;
+    show('loading');                                   // instant feedback: the app is covered at once
+    const cap = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
+    const uidNow = user && user.uid;
+    // server-side cleanup is best effort and time-boxed: a slow / blocked network can no longer freeze the sign-out
+    await Promise.all([
+      cap(started && O.beforeSignOut ? O.beforeSignOut() : null, 2000),
+      cap(started && sid && uidNow ? db.ref('sessions/' + uidNow + '/' + sid).remove() : null, 2000)
+    ]);
+    await cap(ST.wipe(), 2500);                        // private data never stays on the device after sign-out
     try { localStorage.removeItem(LS_SID); if (note) sessionStorage.setItem('fr_note', note); } catch (e) {}
-    signingOut = true; try { await auth.signOut(); } catch (e) {}
+    await cap(auth.signOut(), 2500);
     location.reload();
   }
 
@@ -341,13 +349,71 @@ window.FRNav = (() => {
       else if (m.ok) setTimeout(() => { if (!started && !auth.currentUser) location.reload(); }, 7000); // the saved account is picked up after a reload if the live sync was missed
     };
   }
-  function googleLogin() {
+  function googleWindow() {
     const W = 480, Hh = 700, l = Math.max(0, Math.round(((window.screenX || 0) + (window.outerWidth - W) / 2))), t = Math.max(0, Math.round(((window.screenY || 0) + (window.outerHeight - Hh) / 2)));
     const w = window.open('/google-popup.html', 'fr_google', 'popup=yes,width=' + W + ',height=' + Hh + ',left=' + l + ',top=' + t);
     if (!w) { offerRedirect(); throw { message: 'منع المتصفح النافذة المنبثقة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم اضغط الزر مرة أخرى.' }; }
     watchGoogle();
     say(M(), 'أكمل تسجيل الدخول في نافذة Google، وستُغلق وحدها عند الانتهاء.', 'ok');
     try { w.focus(); } catch (e) {}
+  }
+  // ---- Google Identity Services: the native "Choose an account" sheet that floats over the page (no page change) ----
+  const GOOGLE_CLIENT_ID = ''; // optional: paste the Web client ID here (Firebase > Authentication > Sign-in method > Google > Web SDK configuration); empty = found automatically
+  let gsiLoad = null, gsiReady = null, gsiInit = false;
+  function loadGsi() {
+    if (window.google && google.accounts && google.accounts.id) return Promise.resolve();
+    if (gsiLoad) return gsiLoad;
+    gsiLoad = new Promise((res, rej) => {
+      const sc = document.createElement('script'); sc.src = 'https://accounts.google.com/gsi/client'; sc.async = true;
+      sc.onload = () => res(); sc.onerror = () => { gsiLoad = null; rej(new Error('gsi-load')); };
+      document.head.appendChild(sc);
+    });
+    return gsiLoad;
+  }
+  async function googleClientId() {
+    if (GOOGLE_CLIENT_ID) return GOOGLE_CLIENT_ID;
+    let c = ''; try { c = localStorage.getItem('fr_gcid') || ''; } catch (e) {}
+    if (c) return c;
+    const r = await tmo(fetch('https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=' + encodeURIComponent(firebase.app().options.apiKey), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: 'google.com', continueUri: location.origin + '/' }) }), 8000);
+    const j = await r.json(), m = /[?&]client_id=([^&]+)/.exec(j.authUri || '');
+    if (!m) throw new Error('no-client-id');
+    c = decodeURIComponent(m[1]); try { localStorage.setItem('fr_gcid', c); } catch (e) {}
+    return c;
+  }
+  function onGoogleCredential(resp) {
+    if (!resp || !resp.credential) return;
+    say(M(), 'جارٍ تسجيل الدخول...', 'ok');
+    auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(resp.credential)).catch((e) => say(M(), errText(e), 'err'));
+  }
+  function prewarmGoogle() {
+    if (gsiReady) return gsiReady;
+    gsiReady = (async () => {
+      const cid = await googleClientId(); await loadGsi();
+      if (!gsiInit) { google.accounts.id.initialize({ client_id: cid, callback: onGoogleCredential, auto_select: false, cancel_on_tap_outside: true, use_fedcm_for_prompt: true, itp_support: true }); gsiInit = true; }
+      return true;
+    })();
+    gsiReady.catch(() => { gsiReady = null; });
+    return gsiReady;
+  }
+  async function googlePrompt() { // true = the chooser is up (the sign-in continues in onGoogleCredential); false = not possible here
+    await tmo(prewarmGoogle(), 9000);
+    return new Promise((res) => {
+      let done = false; const fin = (v) => { if (!done) { done = true; res(v); } };
+      google.accounts.id.prompt((n) => {
+        try {
+          const t = n.getMomentType && n.getMomentType();
+          if (t === 'display' || (n.isDisplayed && n.isDisplayed())) return fin(true);
+          if (t === 'dismissed' || (n.isDismissedMoment && n.isDismissedMoment())) return fin(true); // the user closed it: nothing else to open
+          if (t === 'skipped' || (n.isSkippedMoment && n.isSkippedMoment())) { const r = n.getSkippedReason && n.getSkippedReason(); return fin(r === 'user_cancel' || r === 'tap_outside'); }
+          if (n.isNotDisplayed && n.isNotDisplayed()) { const r = n.getNotDisplayedReason && n.getNotDisplayedReason(); if (r === 'unregistered_origin' || r === 'invalid_client') say(M(), 'نطاق الموقع غير مسجّل لدى Google: أضفه إلى Authorized JavaScript origins ثم أعد المحاولة.', 'err'); return fin(false); }
+        } catch (e) { fin(false); }
+      });
+      setTimeout(() => fin(true), 6000); // the native sheet may not report a moment: assume it is showing
+    });
+  }
+  async function googleLogin() {
+    try { if (await googlePrompt()) return; } catch (e) { console.warn('google chooser unavailable', e); }
+    return googleWindow(); // fallback: the small sign-in window
   }
   function bindAuthUI() {
     overlay.addEventListener('click', (e) => {
@@ -608,9 +674,8 @@ window.FRNav = (() => {
     SP.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) go(g.dataset.go); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (cardS) uiCloseCard(); else if (SP.classList.contains('open')) back(); } });
     $('setLogout').onclick = async () => {
-      if (!isOnline()) return toast('تسجيل الخروج يتطلب اتصالًا بالإنترنت (لإنهاء الجلسة وإيقاف الإشعارات على الخادم).');
       const n = window.FRNet ? window.FRNet.pending() : 0;
-      if (await askConfirm({ title: 'تسجيل الخروج', desc: 'هل تريد تسجيل الخروج من هذا الجهاز؟' + (n ? ' لديك ' + n + (n === 1 ? ' رسالة لم تُرسل' : ' رسائل لم تُرسل') + ' وستُحذف.' : '') + ' ستُمسح بيانات المحادثة المحفوظة على هذا الجهاز.', label: 'تسجيل الخروج' })) logout();
+      if (await askConfirm({ title: 'تسجيل الخروج', desc: 'هل تريد تسجيل الخروج من هذا الجهاز؟' + (isOnline() ? '' : ' أنت غير متصل الآن: سيُسجَّل خروجك هنا، وقد تستمر الإشعارات حتى يتصل الجهاز.') + (n ? ' لديك ' + n + (n === 1 ? ' رسالة لم تُرسل' : ' رسائل لم تُرسل') + ' وستُحذف.' : '') + ' ستُمسح بيانات المحادثة المحفوظة على هذا الجهاز.', label: 'تسجيل الخروج' })) logout();
     };
     $('acPick').onclick = () => $('acFile').click();
     $('acFile').onchange = async (e) => {

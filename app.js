@@ -3178,14 +3178,40 @@
     openActionSheet('حذف ' + keys.length + (keys.length === 1 ? ' رسالة' : ' رسائل'), '', actions);
   }
 
-  // Quick, smooth exit (no particles): the bubble slides a little toward its edge, shrinks and fades; then the row closes.
+  // Telegram-style "vaporize": a fast wave dissolves the bubble into fine dust that drifts up and away, then the row closes.
+  // Dust colours come from the active theme (--dust-mine / --dust-theirs). Total ~0.6s.
   function dustVanish(row, done) {
-    const shell = row.querySelector('.msg-bubble-shell');
-    if (!shell || !shell.animate) { done(); return; }
-    const dir = row.classList.contains('mine') ? -1 : 1; // RTL page: my messages sit on the left
-    row.querySelectorAll('.msg-avatar,.reactions-row,.reply-swipe-icon').forEach((e) => { e.style.transition = 'opacity .15s ease'; e.style.opacity = '0'; });
-    shell.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(' + dir * 24 + 'px) scale(.9)', opacity: 0 }], { duration: 210, easing: 'cubic-bezier(.4,0,.8,.4)', fill: 'forwards' });
-    setTimeout(done, 170); // the row starts closing while the last of the fade plays
+    const bubble = row.querySelector('.msg-bubble');
+    const br = bubble && bubble.getBoundingClientRect();
+    if (!bubble || !br.width || !br.height) { done(); return; }
+    const mine = row.classList.contains('mine'), dv = getComputedStyle(document.documentElement).getPropertyValue(mine ? '--dust-mine' : '--dust-theirs').trim();
+    const pal = dv ? dv.split('|') : (mine ? ['138,79,192', '107,63,168', '79,47,133', '170,120,225', '243,238,252'] : ['48,25,79', '29,18,48', '80,50,130', '155,89,182', '243,238,252']);
+    const M = 44, dpr = Math.min(window.devicePixelRatio || 1, 2), W = Math.ceil(br.width + M * 2), H = Math.ceil(br.height + M * 2);
+    const cv = document.createElement('canvas'); cv.width = W * dpr; cv.height = H * dpr;
+    cv.style.cssText = 'position:fixed;pointer-events:none;z-index:60;left:' + (br.left - M) + 'px;top:' + (br.top - M) + 'px;width:' + W + 'px;height:' + H + 'px';
+    document.body.appendChild(cv);
+    const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+    const bw = br.width, bh = br.height, SW = 210, LIFE = 430, n = Math.max(80, Math.min(240, Math.round(bw * bh / 60))), P = [];
+    for (let i = 0; i < n; i++) {
+      const f = Math.random(); // position along the wave (left -> right)
+      P.push({ x: M + f * bw, y: M + Math.random() * bh, c: pal[(Math.random() * pal.length) | 0], s: 1 + Math.random() * 1.7, dx: 6 + Math.random() * 36, dy: -(4 + Math.random() * 30) + (Math.random() - .5) * 10, d: f * SW * .9 + Math.random() * 35 });
+    }
+    row.querySelectorAll('.msg-sender,.reactions-row,.msg-avatar,.reply-swipe-icon').forEach((e) => { e.style.transition = 'opacity .16s ease'; e.style.opacity = '0'; });
+    const t0 = performance.now(); let closed = false;
+    (function frame(now) {
+      const el = Math.max(0, now - t0), edge = el / (SW * .9) * 118 - 14;
+      const m = 'linear-gradient(90deg, transparent ' + edge + '%, #000 ' + (edge + 14) + '%)';
+      bubble.style.webkitMaskImage = m; bubble.style.maskImage = m;
+      ctx.clearRect(0, 0, W, H);
+      for (let i = 0; i < P.length; i++) {
+        const q = P[i], t = (el - q.d) / LIFE; if (t <= 0 || t >= 1) continue;
+        const e = 1 - (1 - t) * (1 - t);
+        ctx.globalAlpha = (1 - t * t) * .9; ctx.fillStyle = 'rgb(' + q.c + ')';
+        ctx.fillRect(q.x + q.dx * e, q.y + q.dy * e, q.s, q.s);
+      }
+      if (!closed && el >= SW) { closed = true; bubble.style.opacity = '0'; done(); } // the row closes while the last dust is still flying
+      if (el < SW + LIFE + 40) requestAnimationFrame(frame); else cv.remove();
+    })(t0);
   }
 
   // ---------- back button: close soft overlays first, otherwise ask before leaving ----------
