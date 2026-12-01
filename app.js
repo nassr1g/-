@@ -311,6 +311,7 @@
     db.ref('.info/serverTimeOffset').on('value', (s) => { serverOffset = Number(s.val()) || 0; });
     connectedRef.on('value', (snap) => {
       isConnected = !!snap.val();
+      if (isConnected && !everConnected) { everConnected = true; connectedAt = Date.now(); }
       window.FRNet.ready = true;
       updateConnectionUI();
       if (isConnected) { retryDelay = 2000; startChangesFeed(); kickOutbox(); backfillSoon(); scheduleReceipts(); }
@@ -802,7 +803,7 @@
       } else if (!sepFadeT) {
         sepFadeT = setTimeout(() => { // fully read: fade the divider out gently
           sepFadeT = null; const s = unreadSep; if (!s) return;
-          s.classList.add('gone'); setTimeout(() => { s.remove(); if (unreadSep === s) unreadSep = null; }, 600);
+          s.classList.add('gone'); setTimeout(() => { withAnchor(() => s.remove()); if (unreadSep === s) unreadSep = null; }, 600); // removed without moving what is being read
         }, 1600);
       }
     }
@@ -852,7 +853,7 @@
     q.on('child_added', queueRemote, onReadDenied);
     q.on('child_changed', queueRemote, onReadDenied);
     q.once('value', () => {
-      syncLive = true;
+      syncLive = true; renderNetBar();
       if (firstRun && historyFrom > 0) { historyComplete = true; Store.setMeta('histDone', true); } // everything since joining is now on this device
       setTimeout(() => {
         if (firstOpen) { firstOpen = false; markNewestRead(); }          // first time on this device: everything counts as read
@@ -969,7 +970,7 @@
       if (feedMode && !deniedShown) { deniedShown = true; showToast('تعذر قراءة الرسائل بسبب الصلاحيات. تأكد من نشر قواعد قاعدة البيانات ثم حدّث الصفحة.', null, null, true, 9000); }
     });
     if (feedMode) q.once('value', () => setTimeout(() => { // first catch-up done: from now on arrivals are live (sound / scroll)
-      syncLive = true;
+      syncLive = true; renderNetBar();
       setTimeout(() => {
         if (firstOpen) { firstOpen = false; markNewestRead(); }
         if (bootAlign && !unreadSep) { bootAlign = false; bootHold = false; scheduleSeen(); }
@@ -1032,7 +1033,7 @@
     batch.forEach((m) => renderMessage(m.k, m, false, true));
     const last = batch[batch.length - 1];
     if (last && (!scanOldest || cmpTK(last.timestamp, last.k, scanOldest.ts, scanOldest.k) < 0)) scanOldest = { ts: last.timestamp, k: last.k };
-    requestAnimationFrame(() => { messagesWrap.scrollTop = prevTop + (messagesWrap.scrollHeight - prevH); });
+    messagesWrap.scrollTop = prevTop + (messagesWrap.scrollHeight - prevH); // synchronous: no frame is painted in between
   }
   async function fetchOlderPage() {
     if (!isConnected || !firebaseReady || !historyReady) return [];
@@ -1231,7 +1232,7 @@
   }
 
   // ---------- connection bar ----------
-  let netOffAt = 0, netTimer = null, wasOffline = false, restoredTimer = null;
+  let netOffAt = 0, netTimer = null, wasOffline = false, restoredTimer = null, everConnected = false, connectedAt = 0;
   function setNetBar(state, text) { netBar.dataset.state = state; if (text) netBarText.textContent = text; }
   function renderNetBar() {
     if (!netBar) return;
@@ -1241,13 +1242,23 @@
     if (!down) netOffAt = 0;
     const n = outbox.size;
     if (down) {
-      const hard = navigator.onLine === false || Date.now() - netOffAt > 1200; // don't flash for tiny blips
-      if (!hard) { netTimer = setTimeout(renderNetBar, 1250 - (Date.now() - netOffAt)); return; }
-      wasOffline = true; clearTimeout(restoredTimer);
-      setNetBar('off', n ? 'غير متصل · ' + n + (n === 1 ? ' رسالة بانتظار الإرسال' : ' رسائل بانتظار الإرسال') : 'غير متصل · يمكنك قراءة الرسائل المحفوظة');
+      const el = Date.now() - netOffAt, deviceOffline = navigator.onLine === false;
+      const limit = deviceOffline ? 0 : (everConnected ? 12000 : 15000); // "offline" only when the device says so, or after a real wait
+      if (el >= limit) {
+        wasOffline = true; clearTimeout(restoredTimer);
+        setNetBar('off', n ? 'غير متصل · ' + n + (n === 1 ? ' رسالة بانتظار الإرسال' : ' رسائل بانتظار الإرسال') : 'غير متصل · يمكنك قراءة الرسائل المحفوظة');
+        return;
+      }
+      const grace = everConnected ? 2500 : 0; // a short blip after being connected shows nothing at all
+      if (el < grace) { netTimer = setTimeout(renderNetBar, grace - el); return; }
+      setNetBar('sync', everConnected ? 'جارٍ إعادة الاتصال...' : 'جارٍ الاتصال وتحميل الرسائل الجديدة...');
+      netTimer = setTimeout(renderNetBar, Math.max(250, limit - el));
       return;
     }
     if (n || flushing) { clearTimeout(restoredTimer); setNetBar('sync', n ? 'جارٍ إرسال ' + n + (n === 1 ? ' رسالة' : ' رسائل') + '...' : 'جارٍ المزامنة...'); return; }
+    if (!syncLive && everConnected && Date.now() - connectedAt < 10000) { // connected, new messages still arriving
+      clearTimeout(restoredTimer); setNetBar('sync', 'جارٍ تحميل الرسائل الجديدة...'); netTimer = setTimeout(renderNetBar, 1000); return;
+    }
     if (wasOffline) {
       wasOffline = false; setNetBar('ok', 'عاد الاتصال');
       clearTimeout(restoredTimer); restoredTimer = setTimeout(() => { if (netBar.dataset.state === 'ok') setNetBar('', ''); }, 1800);
@@ -1337,17 +1348,40 @@
   // Stay pinned to the newest message when the chat area changes size
   // (keyboard opens, reply bar appears, banner closes) - but only if the
   // reader was already at the bottom.
-  let pinnedToBottom = true, kbHold = 0;
+  let pinnedToBottom = true, kbHold = 0, touchedAt = 0;
   // After the keyboard opens/closes (or the viewport changes) keep the newest message in view
   function stickBottomSoon() {
     if (!pinnedToBottom && Date.now() >= kbHold) return;
     [0, 100, 250, 450, 700].forEach((ms) => setTimeout(() => {
+      if (Date.now() - touchedAt < 500) return; // the reader is touching / scrolling: never fight his finger
       if (pinnedToBottom || Date.now() < kbHold) messagesWrap.scrollTop = messagesWrap.scrollHeight;
     }, ms));
   }
-  messagesWrap.addEventListener('scroll', () => { pinnedToBottom = isNearBottom() || Date.now() < kbHold; }, { passive: true });
+  messagesWrap.addEventListener('scroll', () => { pinnedToBottom = isNearBottom() || (Date.now() < kbHold && Date.now() - touchedAt > 500); }, { passive: true });
+  ['touchstart', 'touchmove', 'wheel', 'pointerdown'].forEach((ev) => messagesWrap.addEventListener(ev, () => { touchedAt = Date.now(); if (kbHold) { kbHold = 0; pinnedToBottom = isNearBottom(); } }, { passive: true }));
+  // The chat area changes height when the keyboard opens/closes: keep what the reader sees exactly in place
+  // (pinned to the newest message, or the same messages above the keyboard), in the same frame, so nothing jumps.
+  let lastWrapH = messagesWrap.clientHeight;
   if (window.ResizeObserver) {
-    new ResizeObserver(() => { if (pinnedToBottom) messagesWrap.scrollTop = messagesWrap.scrollHeight; }).observe(messagesWrap);
+    new ResizeObserver(() => {
+      const h = messagesWrap.clientHeight, d = lastWrapH - h; lastWrapH = h;
+      if (!d) return;
+      if (pinnedToBottom) messagesWrap.scrollTop = messagesWrap.scrollHeight;
+      else if (Date.now() - touchedAt > 120) messagesWrap.scrollTop += d;
+    }).observe(messagesWrap);
+  }
+  // Rows added above the reader (older history, date dividers, grouping) must not move what he is looking at.
+  function firstVisibleRow() {
+    const top = messagesWrap.getBoundingClientRect().top, kids = messagesList.children;
+    let lo = 0, hi = kids.length - 1, ans = -1;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (kids[mid].getBoundingClientRect().bottom > top) { ans = mid; hi = mid - 1; } else lo = mid + 1; }
+    return ans < 0 ? null : kids[ans];
+  }
+  function withAnchor(fn) {
+    if (pinnedToBottom) { fn(); messagesWrap.scrollTop = messagesWrap.scrollHeight; return; }
+    const an = firstVisibleRow(), t0 = an ? an.getBoundingClientRect().top : 0;
+    fn();
+    if (an && an.isConnected) { const d = an.getBoundingClientRect().top - t0; if (d) messagesWrap.scrollTop += d; }
   }
   // The composer area floats over the chat (messages scroll beneath the glass);
   // keep the chat's bottom padding equal to its height.
@@ -1775,6 +1809,20 @@
     return wrap;
   }
 
+  // Glides so that `el` ends centered. Follows the ELEMENT every frame, so rows inserted meanwhile (older history, date dividers) cannot throw it off.
+  function glideToEl(el, dur) {
+    cancelSmooth();
+    const off = () => { const w = messagesWrap.getBoundingClientRect(), r = el.getBoundingClientRect(); return (r.top + r.height / 2) - (w.top + w.height / 2); };
+    const d0 = off(), t0 = performance.now(), ease = (t) => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    if (Math.abs(d0) < 2) return;
+    const step = (now) => {
+      if (!el.isConnected) { smoothRaf = null; return; }
+      const t = Math.min(1, (now - t0) / dur);
+      messagesWrap.scrollTop += off() - d0 * (1 - ease(t));
+      smoothRaf = t < 1 ? requestAnimationFrame(step) : null;
+    };
+    smoothRaf = requestAnimationFrame(step);
+  }
   async function jumpToMessage(key) {
     if (!allMessagesByKey.has(key)) {
       if (!(await ensureRendered(key))) return;
@@ -1787,7 +1835,11 @@
     const wrapRect = messagesWrap.getBoundingClientRect();
     const elRect = entry.el.getBoundingClientRect();
     const delta = (elRect.top + elRect.height / 2) - (wrapRect.top + wrapRect.height / 2);
-    messagesWrap.scrollBy({ top: delta, behavior: Math.abs(delta) > messagesWrap.clientHeight * 3 ? 'auto' : 'smooth' }); // far jumps are instant (a long smooth scroll janks)
+    pinnedToBottom = false; kbHold = 0;
+    if (Math.abs(delta) > messagesWrap.clientHeight * 1.6) { // far: hop to about one screen away from the target, then glide the last stretch
+      cancelSmooth(); messagesWrap.scrollTop += delta - Math.sign(delta) * messagesWrap.clientHeight * 1.1;
+    }
+    glideToEl(entry.el, 420);
     const bubble = entry.el.querySelector('.msg-bubble');
     bubble.classList.remove('highlight');
     void bubble.offsetWidth;
@@ -2868,7 +2920,7 @@
       const el = entry.el.getBoundingClientRect();
       if (el.top >= top && el.bottom <= bottom) return;
       const target = top + Math.max(0, (bottom - top - el.height) / 2);
-      messagesWrap.scrollBy({ top: el.top - target, behavior: 'smooth' });
+      smoothScrollToY(messagesWrap.scrollTop + (el.top - target), 320);
     };
     let last = -1, stable = 0, tries = 0;
     const tick = () => {
@@ -3128,7 +3180,8 @@
     requestAnimationFrame(() => { regroupQueued = false; regroup(); });
   }
   function makeDateSep() { const s = document.createElement('div'); s.className = 'date-sep'; s.appendChild(document.createElement('span')); return s; }
-  function regroup() {
+  function regroup() { withAnchor(regroupNow); }
+  function regroupNow() {
     let prev = null, lastDay = '';
     const kids = [...messagesList.children], keep = new Set();
     for (const el of kids) {
@@ -3598,6 +3651,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
+    const bt = $('buildTag'); if (bt) bt.textContent = 'رقم الإصدار: 2026-11-30.1';
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;

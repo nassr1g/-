@@ -94,7 +94,9 @@ window.FRNav = (() => {
   const M = () => overlay.querySelector('.auth-pane.active [data-msg]');
   function say(m, text, type) { if (!m) return; m.textContent = text || ''; m.className = 'amsg' + (type ? ' ' + type : ''); if (text) { m.style.animation = 'none'; void m.offsetWidth; m.style.animation = ''; } }
   function busy(b, on) { b.classList.toggle('loading', on); b.disabled = on; }
+  const signedOut = () => { try { return localStorage.getItem('fr_signedout') === '1'; } catch (e) { return false; } };
   async function run(btn, fn, msg) {
+    try { localStorage.removeItem('fr_signedout'); } catch (e) {} // the user is acting: a new sign-in is wanted
     busy(btn, true);
     try { await fn(); } catch (e) { console.warn(e); say(msg || M(), errText(e), 'err'); } finally { busy(btn, false); }
   }
@@ -187,6 +189,7 @@ window.FRNav = (() => {
   function start(o) {
     O = o; db = o.db; auth = firebase.auth(); auth.languageCode = 'ar';
     bindAuthUI(); bindSettings(); show('loading');
+    if (signedOut()) show('login'); // this device was signed out on purpose: go straight to the login form
     // A failure here (blocked / slow Google endpoints) must never throw a signed-in user back to the login page.
     auth.getRedirectResult().catch((e) => {
       console.warn('redirect result', e && e.code);
@@ -214,6 +217,10 @@ window.FRNav = (() => {
     window.addEventListener('online', () => { if (!started && auth.currentUser) handleUser(auth.currentUser); });
   }
   async function handleUser(u) {
+    if (!started && signedOut()) { // a sign-out that Firebase had not finished yet: finish it now, never log the user back in
+      if (u) { try { auth.signOut(); } catch (e) {} purgeAuthStorage(); }
+      show('login'); return;
+    }
     if (started) {
       if (u) { user = u; saveSession(); u.getIdTokenResult().then((tr) => { if (!tr.claims.email_verified) return u.getIdToken(true); }).catch(() => {}); return; }
       if (signingOut) { location.reload(); return; }
@@ -313,19 +320,45 @@ window.FRNav = (() => {
       O.onReady(profile, isNew);
     })();
   }
+  // Firebase keeps the signed-in user in the browser (IndexedDB + web storage). auth.signOut() is QUEUED behind Firebase's own
+  // start-up, which can hang for a long time on a bad network, so the stored session is removed directly as well.
+  function purgeAuthStorage() {
+    try { Object.keys(localStorage).forEach((k) => { if (k.indexOf('firebase:') === 0) localStorage.removeItem(k); }); } catch (e) {}
+    try { Object.keys(sessionStorage).forEach((k) => { if (k.indexOf('firebase:') === 0) sessionStorage.removeItem(k); }); } catch (e) {}
+    return new Promise((res) => {
+      try {
+        if (!window.indexedDB || !indexedDB.databases) return res();
+        indexedDB.databases().then((list) => {
+          if (!list.some((d) => d.name === 'firebaseLocalStorageDb')) return res();
+          const r = indexedDB.open('firebaseLocalStorageDb');
+          r.onerror = r.onblocked = () => res();
+          r.onsuccess = () => {
+            const d = r.result;
+            try {
+              if (!d.objectStoreNames.contains('firebaseLocalStorage')) { d.close(); return res(); }
+              const t = d.transaction('firebaseLocalStorage', 'readwrite'), q = t.objectStore('firebaseLocalStorage').openCursor();
+              q.onsuccess = () => { const c = q.result; if (c) { if (String(c.key).indexOf('firebase:authUser') === 0) c.delete(); c.continue(); } };
+              t.oncomplete = () => { d.close(); res(); }; t.onerror = t.onabort = () => { d.close(); res(); };
+            } catch (e) { try { d.close(); } catch (e2) {} res(); }
+          };
+        }, () => res());
+      } catch (e) { res(); }
+    });
+  }
   async function logout(note) {
     if (signingOut) return; signingOut = true;
+    try { localStorage.setItem('fr_signedout', '1'); } catch (e) {} // survives even if the steps below are cut short
     show('loading');                                   // instant feedback: the app is covered at once
     const cap = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
     const uidNow = user && user.uid;
-    // server-side cleanup is best effort and time-boxed: a slow / blocked network can no longer freeze the sign-out
-    await Promise.all([
+    await Promise.all([                                // server-side cleanup is best effort and time-boxed
       cap(started && O.beforeSignOut ? O.beforeSignOut() : null, 2000),
       cap(started && sid && uidNow ? db.ref('sessions/' + uidNow + '/' + sid).remove() : null, 2000)
     ]);
     await cap(ST.wipe(), 2500);                        // private data never stays on the device after sign-out
     try { localStorage.removeItem(LS_SID); if (note) sessionStorage.setItem('fr_note', note); } catch (e) {}
-    await cap(auth.signOut(), 2500);
+    await cap(auth.signOut(), 700);
+    await purgeAuthStorage(); await new Promise((r) => setTimeout(r, 250)); await purgeAuthStorage(); // a late write by Firebase's start-up cannot bring the user back
     location.reload();
   }
 
