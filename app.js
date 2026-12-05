@@ -950,7 +950,7 @@
     renderMessage(k, next, live);
     if (!allMessagesByKey.has(k)) return; // hidden on this device
     const mine = next.senderUid === myUid;
-    if (mine) scrollToBottomIfNear(true);
+    if (mine) scrollToBottomIfNear(false); // my own message sent from another device must not yank me away from what I am reading
     else if (!live && lastRead && !firstOpen) { /* catch-up after being away: stay at the reading position */ }
     else scrollToBottomIfNear(!live);
     if (live && !mine) handleIncomingForSound(next);
@@ -1294,7 +1294,9 @@
   function showSystemError(text) { showToast(text, null, null, true); }
 
   function scrollToBottom() {
-    requestAnimationFrame(() => { messagesWrap.scrollTop = messagesWrap.scrollHeight; });
+    messagesWrap.scrollTop = messagesWrap.scrollHeight;             // now (same frame as the new row) ...
+    requestAnimationFrame(() => { messagesWrap.scrollTop = messagesWrap.scrollHeight; }); // ... and once more after late layout
+    pinnedToBottom = true;
     unseenNewCount = 0;
     updateJumpBtn();
   }
@@ -1330,7 +1332,7 @@
     const from = messagesWrap.scrollTop;
     const dist = messagesWrap.scrollHeight - messagesWrap.clientHeight - from;
     if (dist < 4) return;
-    const dur = Math.min(1100, Math.max(420, 280 + Math.sqrt(dist) * 22));
+    const dur = Math.min(600, Math.max(260, 200 + Math.sqrt(dist) * 14));
     const t0 = performance.now();
     const ease = (t) => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     const step = (now) => {
@@ -1357,7 +1359,7 @@
       if (pinnedToBottom || Date.now() < kbHold) messagesWrap.scrollTop = messagesWrap.scrollHeight;
     }, ms));
   }
-  messagesWrap.addEventListener('scroll', () => { pinnedToBottom = isNearBottom() || (Date.now() < kbHold && Date.now() - touchedAt > 500); }, { passive: true });
+  messagesWrap.addEventListener('scroll', () => { pinnedToBottom = (messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < 48) || (Date.now() < kbHold && Date.now() - touchedAt > 500); }, { passive: true });
   ['touchstart', 'touchmove', 'wheel', 'pointerdown'].forEach((ev) => messagesWrap.addEventListener(ev, () => { touchedAt = Date.now(); if (kbHold) { kbHold = 0; pinnedToBottom = isNearBottom(); } }, { passive: true }));
   // The chat area changes height when the keyboard opens/closes: keep what the reader sees exactly in place
   // (pinned to the newest message, or the same messages above the keyboard), in the same frame, so nothing jumps.
@@ -1369,6 +1371,12 @@
       if (pinnedToBottom) messagesWrap.scrollTop = messagesWrap.scrollHeight;
       else if (Date.now() - touchedAt > 120) messagesWrap.scrollTop += d;
     }).observe(messagesWrap);
+  }
+  // ONE rule for "stay at the newest message": whenever the content or the typing row changes height while the reader is at the
+  // bottom, the position is corrected in the same frame (before paint). No delayed snaps, no timers fighting each other.
+  if (window.ResizeObserver) {
+    const stick = new ResizeObserver(() => { if (pinnedToBottom && smoothRaf === null && Date.now() - touchedAt > 120) messagesWrap.scrollTop = messagesWrap.scrollHeight; });
+    stick.observe(messagesList); stick.observe(typingRow);
   }
   // Rows added above the reader (older history, date dividers, grouping) must not move what he is looking at.
   function firstVisibleRow() {
@@ -1632,20 +1640,61 @@
     })(t0);
   }
 
-  function dissolveText(el, row) {
-    const words = wordify(el);
-    if (!words.length) return 0;
-    const d = wordDelays(words.length);
-    words.forEach((w, i) => { w.style.animationDelay = d.list[i] + 'ms'; w.classList.add('dw-out'); });
-    runDust(row, words, false, d.list, getComputedStyle(el).color);
-    return d.max + 340;
+  // ---------- Smoke text effect (message edit): the old text drifts away like light cigarette smoke, the new text is typed out of it ----------
+  const smokeSprites = {};
+  function smokeSprite(key) { // one soft puff, drawn once per colour and reused (cheap)
+    if (smokeSprites[key]) return smokeSprites[key];
+    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(' + key + ',.85)'); gr.addColorStop(.35, 'rgba(' + key + ',.38)'); gr.addColorStop(.7, 'rgba(' + key + ',.1)'); gr.addColorStop(1, 'rgba(' + key + ',0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return (smokeSprites[key] = c);
   }
-
+  function smokeColor(el) { // the text colour, lightened toward smoke grey
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(el).color) || [0, 235, 235, 240], f = (v) => Math.round(v * .45 + 232 * .55);
+    return f(+m[1]) + ',' + f(+m[2]) + ',' + f(+m[3]);
+  }
+  function runSmoke(row, words, delays, key, light) {
+    const rr = row.getBoundingClientRect(), M = 70, dpr = Math.min(window.devicePixelRatio || 1, 1.5), W = Math.ceil(rr.width + M * 2), H = Math.ceil(rr.height + M * 2);
+    const cv = document.createElement('canvas'); cv.className = 'dust-canvas'; cv.width = W * dpr; cv.height = H * dpr;
+    cv.style.cssText = 'position:absolute;pointer-events:none;z-index:7;left:' + (-M) + 'px;top:' + (-M) + 'px;width:' + W + 'px;height:' + H + 'px;';
+    row.appendChild(cv);
+    const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+    const sp = smokeSprite(key); let P = [];
+    words.forEach((w, i) => {
+      const r = w.getBoundingClientRect(), n = Math.max(1, Math.min(4, Math.round(r.width / 22)));
+      for (let k = 0; k < n; k++) P.push({
+        x: r.left - rr.left + M + r.width * (k + .5) / n, y: r.top - rr.top + M + r.height * .55, d: (delays[i] || 0) + k * 40 + Math.random() * 60,
+        L: (light ? 800 : 1050) + Math.random() * 450, rise: (light ? 34 : 56) + Math.random() * 56, amp: 6 + Math.random() * 10, f: 2 + Math.random() * 2.4, ph: Math.random() * 6.28,
+        drift: (Math.random() - .35) * 30, r0: 8 + Math.random() * 5, r1: 24 + Math.random() * 20, a: (light ? .14 : .3) + Math.random() * .14
+      });
+    });
+    if (P.length > 90) { const st = P.length / 90; P = P.filter((_, i) => Math.floor(i / st) !== Math.floor((i - 1) / st)); }
+    const t0 = performance.now(), end = P.reduce((m, p) => Math.max(m, p.d + p.L), 0) + 30;
+    (function frame(now) {
+      if (!cv.isConnected) return;
+      const el = now - t0; ctx.clearRect(0, 0, W, H);
+      for (let i = 0; i < P.length; i++) {
+        const p = P[i], t = (el - p.d) / p.L; if (t <= 0 || t >= 1) continue;
+        const e = 1 - Math.pow(1 - t, 2.2);                                    // quick lift-off, slow float
+        const x = p.x + p.drift * e + Math.sin(t * p.f * 3.14 + p.ph) * p.amp * (.3 + t), y = p.y - p.rise * e, r = p.r0 + (p.r1 - p.r0) * e;
+        ctx.globalAlpha = p.a * Math.pow(t < .15 ? t / .15 : (1 - t) / .85, 1.3);
+        ctx.drawImage(sp, x - r, y - r * 1.2, r * 2, r * 2.4);
+      }
+      if (el < end) requestAnimationFrame(frame); else cv.remove();
+    })(t0);
+  }
+  function dissolveText(el, row) {
+    const words = wordify(el); if (!words.length) return 0;
+    const n = words.length, max = Math.min(120, n * 14), list = words.map((_, i) => (n > 1 ? i / (n - 1) : 0) * max * .8 + Math.random() * max * .2);
+    words.forEach((w, i) => { w.style.animationDelay = list[i] + 'ms'; w.classList.add('sm-out'); });
+    runSmoke(row, words, list, smokeColor(el), false);
+    return max + 300;
+  }
   function assembleText(el, words, row) {
-    const d = wordDelays(words.length);
-    words.forEach((w, i) => { w.style.animationDelay = d.list[i] + 'ms'; w.classList.remove('dw-hidden'); w.classList.add('dw-in'); });
-    runDust(row, words, true, d.list, getComputedStyle(el).color);
-    return d.max + 600;
+    const n = words.length, max = Math.min(260, n * 24), list = words.map((_, i) => (n > 1 ? i / (n - 1) : 0) * max);
+    words.forEach((w, i) => { w.style.animationDelay = list[i] + 'ms'; w.classList.remove('dw-hidden'); w.classList.add('sm-in'); });
+    runSmoke(row, words, list.map((d) => d + 40), smokeColor(el), true);
+    return max + 220;
   }
 
   // Swaps a bubble's content in three calm steps:
@@ -1672,7 +1721,7 @@
       bubble.style.height = h0 + 'px';
       bubble.style.width = w0 + 'px';
       void bubble.offsetWidth;
-      bubble.style.transition = 'height .32s cubic-bezier(.2,.8,.3,1), width .32s cubic-bezier(.2,.8,.3,1), opacity .3s ease';
+      bubble.style.transition = 'height .22s cubic-bezier(.2,.8,.3,1), width .22s cubic-bezier(.2,.8,.3,1), opacity .3s ease';
       bubble.style.height = h1 + 'px';
       bubble.style.width = w1 + 'px';
 
@@ -1686,7 +1735,7 @@
           if (done) done();
           if (bubble._queued) { const q = bubble._queued; bubble._queued = null; q(); }
         }, t2 + 30);
-      }, 340);
+      }, 240);
     }, t1);
   }
 
@@ -1835,6 +1884,8 @@
     const wrapRect = messagesWrap.getBoundingClientRect();
     const elRect = entry.el.getBoundingClientRect();
     const delta = (elRect.top + elRect.height / 2) - (wrapRect.top + wrapRect.height / 2);
+    const dockTop = bottomDock.getBoundingClientRect().top, seen = elRect.top >= wrapRect.top + 6 && elRect.bottom <= dockTop - 6;
+    if (seen) { const bb = entry.el.querySelector('.msg-bubble'); bb.classList.remove('highlight'); void bb.offsetWidth; bb.classList.add('highlight'); return; } // already on screen: just flash it, no scrolling
     pinnedToBottom = false; kbHold = 0;
     if (Math.abs(delta) > messagesWrap.clientHeight * 1.6) { // far: hop to about one screen away from the target, then glide the last stretch
       cancelSmooth(); messagesWrap.scrollTop += delta - Math.sign(delta) * messagesWrap.clientHeight * 1.1;
@@ -3651,7 +3702,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) bt.textContent = 'رقم الإصدار: 2026-11-30.1';
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-01.1'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;

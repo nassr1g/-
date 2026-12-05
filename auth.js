@@ -202,7 +202,7 @@ window.FRNav = (() => {
     (async () => {
       try {
         const prof = await ST.getMeta('profile'), a = await ST.getMeta('auth');
-        if (started || !prof || !a || !a.uid || a.uid !== prof.uid) return;
+        if (started || signedOut() || !prof || !a || !a.uid || a.uid !== prof.uid) return; // never reopen a device that was signed out
         user = { uid: a.uid, email: a.email || '', emailVerified: true, providerData: (a.providers || []).map((p) => ({ providerId: p })), refreshToken: a.refreshToken, _stub: true };
         profile = prof; finishReady(false);
       } catch (e) {}
@@ -262,6 +262,7 @@ window.FRNav = (() => {
   // what the offline start and the background sender need to know about this account
   function saveSession() {
     try {
+      if (signingOut || signedOut()) return; // nothing may be saved while / after signing out
       ST.setMeta('profile', profile);
       if (user._stub) return; // placeholder: keep the real data saved earlier
       const o = firebase.app().options;
@@ -348,6 +349,7 @@ window.FRNav = (() => {
   async function logout(note) {
     if (signingOut) return; signingOut = true;
     try { localStorage.setItem('fr_signedout', '1'); } catch (e) {} // survives even if the steps below are cut short
+    try { ST.freeze(); } catch (e) {}                  // from now on nothing (profile, tokens, messages) can be re-saved on this device
     show('loading');                                   // instant feedback: the app is covered at once
     const cap = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
     const uidNow = user && user.uid;
@@ -359,6 +361,7 @@ window.FRNav = (() => {
     try { localStorage.removeItem(LS_SID); if (note) sessionStorage.setItem('fr_note', note); } catch (e) {}
     await cap(auth.signOut(), 700);
     await purgeAuthStorage(); await new Promise((r) => setTimeout(r, 250)); await purgeAuthStorage(); // a late write by Firebase's start-up cannot bring the user back
+    await cap(ST.wipe(), 1500);                        // and once more, last thing before leaving
     location.reload();
   }
 

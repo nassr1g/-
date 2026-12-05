@@ -52,7 +52,7 @@
 
   function loop(ts) {
     if (!visible) { raf = null; return; }
-    if (ts - lastDraw < (window.FRAuroraSlow || (sp && sp.classList.contains('open')) ? 220 : 32)) { raf = requestAnimationFrame(loop); return; } // ~30fps leaves the CPU/GPU free for scrolling
+    if (ts - lastDraw < (window.FRAuroraSlow || (sp && sp.classList.contains('open')) ? 220 : 40)) { raf = requestAnimationFrame(loop); return; } // ~30fps leaves the CPU/GPU free for scrolling
     lastDraw = ts;
     const t = ts || 0;
 
