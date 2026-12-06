@@ -362,7 +362,7 @@
   onlineBtn.addEventListener('click', () => {
     if (onlineSheetBackdrop.style.display === 'flex') return;
     onlineSheetBackdrop.style.display = 'flex';
-    FRNav.push('online', () => { onlineSheetBackdrop.style.display = 'none'; });
+    FRNav.push('online', () => animateClose(onlineSheetBackdrop));
   });
   onlineSheetBackdrop.addEventListener('click', (e) => {
     if (e.target === onlineSheetBackdrop) FRNav.back('online');
@@ -717,7 +717,7 @@
     backdrop.appendChild(sheet);
     backdrop.addEventListener('click', (ev) => { if (ev.target === backdrop) FRNav.back('sheet'); });
     document.body.appendChild(backdrop);
-    FRNav.push('sheet', () => backdrop.remove());
+    FRNav.push('sheet', () => animateClose(backdrop, true));
   }
 
   // ---------- reading position, unread divider, mention button ----------
@@ -1233,7 +1233,7 @@
 
   // ---------- connection bar ----------
   let netOffAt = 0, netTimer = null, wasOffline = false, restoredTimer = null, everConnected = false, connectedAt = 0;
-  function setNetBar(state, text) { netBar.dataset.state = state; if (text) netBarText.textContent = text; }
+  function setNetBar(state, text) { netBar.dataset.state = state; if (text) netBarText.textContent = text; document.documentElement.style.setProperty('--nb', state ? '36px' : '0px'); }
   function renderNetBar() {
     if (!netBar) return;
     clearTimeout(netTimer);
@@ -1650,7 +1650,7 @@
     return (smokeSprites[key] = c);
   }
   function smokeColor(el) { // the text colour, lightened toward smoke grey
-    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(el).color) || [0, 235, 235, 240], f = (v) => Math.round(v * .45 + 232 * .55);
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(el).color) || [0, 235, 235, 240], f = (v) => Math.round(v * .3 + 238 * .7);
     return f(+m[1]) + ',' + f(+m[2]) + ',' + f(+m[3]);
   }
   function runSmoke(row, words, delays, key, light) {
@@ -1661,14 +1661,14 @@
     const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
     const sp = smokeSprite(key); let P = [];
     words.forEach((w, i) => {
-      const r = w.getBoundingClientRect(), n = Math.max(1, Math.min(4, Math.round(r.width / 22)));
+      const r = w.getBoundingClientRect(), n = Math.max(2, Math.min(5, Math.round(r.width / 16)));
       for (let k = 0; k < n; k++) P.push({
         x: r.left - rr.left + M + r.width * (k + .5) / n, y: r.top - rr.top + M + r.height * .55, d: (delays[i] || 0) + k * 40 + Math.random() * 60,
-        L: (light ? 800 : 1050) + Math.random() * 450, rise: (light ? 34 : 56) + Math.random() * 56, amp: 6 + Math.random() * 10, f: 2 + Math.random() * 2.4, ph: Math.random() * 6.28,
-        drift: (Math.random() - .35) * 30, r0: 8 + Math.random() * 5, r1: 24 + Math.random() * 20, a: (light ? .14 : .3) + Math.random() * .14
+        L: (light ? 850 : 1100) + Math.random() * 450, rise: (light ? 38 : 62) + Math.random() * 60, amp: 6 + Math.random() * 11, f: 2 + Math.random() * 2.4, ph: Math.random() * 6.28,
+        drift: (Math.random() - .35) * 32, r0: 10 + Math.random() * 6, r1: 30 + Math.random() * 24, a: (light ? .26 : .52) + Math.random() * .2
       });
     });
-    if (P.length > 90) { const st = P.length / 90; P = P.filter((_, i) => Math.floor(i / st) !== Math.floor((i - 1) / st)); }
+    if (P.length > 120) { const st = P.length / 120; P = P.filter((_, i) => Math.floor(i / st) !== Math.floor((i - 1) / st)); }
     const t0 = performance.now(), end = P.reduce((m, p) => Math.max(m, p.d + p.L), 0) + 30;
     (function frame(now) {
       if (!cv.isConnected) return;
@@ -2233,7 +2233,7 @@
     if (replyPreview.style.display === 'none') return;
     replyPreview.classList.add('closing');
     clearTimeout(prevHideT);
-    prevHideT = setTimeout(() => { if (!activeReply && !editingKey) replyPreview.style.display = 'none'; replyPreview.classList.remove('closing'); }, 280);
+    prevHideT = setTimeout(() => { if (!activeReply && !editingKey) replyPreview.style.display = 'none'; replyPreview.classList.remove('closing'); }, 170);
   }
   function cancelReply() { activeReply = null; if (!editingKey) hideReplyPreview(); }
   replyCancelBtn.addEventListener('click', () => { cancelReply(); cancelEdit(); });
@@ -2433,7 +2433,7 @@
     backdrop.appendChild(sheet);
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) FRNav.back('sheet'); });
     document.body.appendChild(backdrop);
-    FRNav.push('sheet', () => backdrop.remove());
+    FRNav.push('sheet', () => animateClose(backdrop, true));
   }
 
   // ========================================================
@@ -2490,9 +2490,9 @@
     autoGrow();
   }
 
-  function openEmojiPanel() { if (window.FRFx) FRFx.closePanel(); if (!emojiPanelOpen) FRNav.push('emoji', hideEmojiPanel); if (window.FRStickers) FRStickers.panelOpened(!!pendingReactionTargetKey); emojiPanel.classList.add('open'); emojiToggleBtn.classList.add('active'); emojiPanelOpen = true; updateComposerExpanded(); }
+  function openEmojiPanel() { if (window.FRFx) FRFx.closePanel(); if (!emojiPanelOpen) FRNav.push('emoji', hideEmojiPanel); if (window.FRStickers) FRStickers.panelOpened(!!pendingReactionTargetKey); emojiPanel.classList.remove('closing'); emojiPanel.classList.add('open'); emojiToggleBtn.classList.add('active'); emojiPanelOpen = true; updateComposerExpanded(); }
   function closeEmojiPanel() { if (emojiPanelOpen) FRNav.back('emoji'); }
-  function hideEmojiPanel() { if (window.FRStickers) FRStickers.panelClosed(); emojiPanel.classList.remove('open'); emojiToggleBtn.classList.remove('active'); emojiPanelOpen = false; pendingReactionTargetKey = null; updateComposerExpanded(); }
+  function hideEmojiPanel() { if (window.FRStickers) FRStickers.panelClosed(); emojiPanel.classList.remove('open'); emojiPanel.classList.add('closing'); clearTimeout(emojiPanel._ct); emojiPanel._ct = setTimeout(() => emojiPanel.classList.remove('closing'), 180); emojiToggleBtn.classList.remove('active'); emojiPanelOpen = false; pendingReactionTargetKey = null; updateComposerExpanded(); }
   emojiToggleBtn.addEventListener('click', () => { if (emojiPanelOpen) closeEmojiPanel(); else openEmojiPanel(); });
 
   document.addEventListener('pointerdown', (e) => {
@@ -2833,6 +2833,12 @@
     try { localStorage.setItem(LS_HIDDEN_KEY, JSON.stringify([...hiddenKeys].slice(-3000))); } catch (e) {}
   }
 
+  // every sheet / menu leaves with a short fade + slide (the DOM is removed or hidden only afterwards)
+  function animateClose(backdrop, remove) {
+    if (!backdrop || backdrop._closing) return;
+    backdrop._closing = true; backdrop.classList.add('closing');
+    setTimeout(() => { backdrop._closing = false; if (remove) backdrop.remove(); else { backdrop.style.display = 'none'; backdrop.classList.remove('closing'); } }, 190);
+  }
   function vanishRow(row) { // the row closes smoothly (height + fade), compositor friendly
     row.style.maxHeight = row.offsetHeight + 'px';
     row.style.overflow = 'hidden';
@@ -2893,7 +2899,7 @@
     backdrop.appendChild(sheet);
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
     document.body.appendChild(backdrop);
-    FRNav.push('sheet', () => backdrop.remove());
+    FRNav.push('sheet', () => animateClose(backdrop, true));
   }
 
   clearHistoryBtn.addEventListener('click', () => {
@@ -3119,7 +3125,7 @@
   function openNotifSheet() {
     if (notifSheetBackdrop.style.display === 'flex') return;
     notifSheetBackdrop.style.display = 'flex';
-    FRNav.push('chatmenu', () => { notifSheetBackdrop.style.display = 'none'; });
+    FRNav.push('chatmenu', () => animateClose(notifSheetBackdrop));
   }
   function closeNotifSheet() { if (notifSheetBackdrop.style.display === 'flex') FRNav.back('chatmenu'); }
   $('chatMenuBtn').addEventListener('click', openNotifSheet);
@@ -3431,7 +3437,7 @@
     next.addEventListener('click', () => { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); draw(); });
     tb.addEventListener('click', () => go(today));
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) FRNav.back('sheet'); });
-    draw(); document.body.appendChild(backdrop); FRNav.push('sheet', () => backdrop.remove());
+    draw(); document.body.appendChild(backdrop); FRNav.push('sheet', () => animateClose(backdrop, true));
   }
 
   // ---------- floating date: shows the day of the top message while scrolling (like WhatsApp / Telegram) ----------

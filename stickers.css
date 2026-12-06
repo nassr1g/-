@@ -1,8 +1,8 @@
 /* stickers.css — sticker panel, message stickers, create / import sheets */
 
 /* ---------- panel switch (emoji | stickers) ---------- */
-.emoji-panel { position: relative; bottom: auto; left: auto; right: auto; margin: 0; flex-shrink: 0; height: 0; overflow: hidden; transform: none; opacity: 0; visibility: hidden; pointer-events: none; transition: height .26s cubic-bezier(.22,.8,.24,1), opacity .2s ease, padding-bottom .26s ease, visibility 0s linear .26s; box-shadow: none; padding-bottom: 0; contain: layout paint; }
-.emoji-panel.open { height: calc(min(336px, 42vh) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); opacity: 1; visibility: visible; pointer-events: auto; transition: height .26s cubic-bezier(.22,.8,.24,1), opacity .2s ease, padding-bottom .26s ease, visibility 0s; }
+.emoji-panel { position: relative; bottom: auto; left: auto; right: auto; margin: 0; flex-shrink: 0; height: 0; overflow: hidden; transform: none; opacity: 0; visibility: hidden; pointer-events: none; transition: none; box-shadow: none; padding-bottom: 0; contain: layout paint; }
+.emoji-panel.open { height: calc(min(336px, 42vh) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); opacity: 1; visibility: visible; pointer-events: auto; animation: panelIn .26s cubic-bezier(.22,.8,.24,1); }
 @keyframes panelIn { from { transform: translateY(36px); opacity: 0; } to { transform: none; opacity: 1; } }
 .bottom-dock.panel-open .composer { padding-bottom: 10px; }
 .stk-intro p.note { font-size: 11.5px; color: var(--text-3); }

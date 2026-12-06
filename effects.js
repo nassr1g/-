@@ -214,6 +214,7 @@
     }
     function loop(now) {
       raf = 0; if (!act.size) return;
+      if (act.size > 3 && now - last < 30) { raf = requestAnimationFrame(loop); return; } // many tile effects at once: ~30fps is plenty
       const spn = document.getElementById('settingsPanel'); if (spn && spn.classList.contains('open')) { last = now; raf = requestAnimationFrame(loop); return; } // hidden behind the settings: skip the work
       const dt = Math.min(.05, (now - last) / 1000 || .016); last = now;
       act.forEach((e) => { if (!e.cv.isConnected) { e.setOn(false); return; } e.step(dt); });
@@ -242,7 +243,7 @@
     }
     return { make };
   })();
-  const tileIO = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((x) => { const f = x.target._fe; if (f) { f.vis = x.isIntersecting; f.setOn(f.vis && panelVis); } })) : null;
+  const tileIO = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((x) => { const f = x.target._fe; if (f) { f.vis = x.isIntersecting; f.setOn(f.vis && panelLive); } })) : null;
   const demoFires = [], fro = 'ResizeObserver' in window ? new ResizeObserver((es) => es.forEach((x) => { if (x.target._fe) x.target._fe.resize(); })) : null;
   const FXP = {
     fire: [{ pl: 20, pt: 48, pr: 20, pb: 12, H: 30, R: 17 }, { pl: 20, pt: 70, pr: 20, pb: 14, H: 42, R: 28 }],
@@ -534,7 +535,7 @@
   // ---------- composer: state + panel ----------
   const glass = document.querySelector('.composer-glass'), input = $('messageInput'), btn = $('fxToggleBtn'), panel = $('fxPanel'), chipsEl = $('fxChips');
   const ph0 = input ? input.placeholder : '';
-  let fontMode = '', glowOn = false, outer = null, outerK = '', panelVis = false, cur = '', splAll = false, panelOpen = false, built = false, layer = null, giftTimer = null, tiles = {};
+  let fontMode = '', glowOn = false, outer = null, outerK = '', panelVis = false, panelLive = false, cur = '', splAll = false, panelOpen = false, built = false, layer = null, giftTimer = null, tiles = {};
 
   function applyComposer() {
     if (outer && outerK !== cur) { const o = outer; outer = null; o.cv.style.transition = 'opacity .35s'; o.cv.style.opacity = 0; (o.extras || []).forEach((x) => { x.style.transition = 'opacity .35s'; x.style.opacity = 0; }); setTimeout(() => { o.setOn(false); o.cv.remove(); (o.extras || []).forEach((x) => x.remove()); if (glass._fe === o) glass._fe = null; }, 400); }
@@ -642,7 +643,7 @@
     const grid = $('fxGrid');
     Object.keys(T).forEach((k) => {
       const tl = mk('div', 'fx-tile'); tl.dataset.fx = k;
-      const st = mk('div', 'fx-stage'); st.appendChild(demo(k)); tl.appendChild(st); tl.appendChild(mk('b', null, T[k].n));
+      const st = mk('div', 'fx-stage'); st.appendChild(demo(k)); tl.appendChild(st);
       tl.addEventListener('click', () => pick(k)); grid.appendChild(tl); tiles[k] = tl;
     });
     const sw = $('fxSwitch');
@@ -671,14 +672,16 @@
     $('fxSplSel').classList.toggle('dim', input.selectionStart === input.selectionEnd);
     panel.classList.add('open'); btn.classList.add('active'); panelOpen = true;
     if (document.activeElement === input) input.blur();
-    FRNav.push('fx', hidePanel); panelVis = true; demoFires.forEach((e) => e.setOn(e.vis));
+    FRNav.push('fx', hidePanel); panelVis = true;
+    setTimeout(() => { if (!panelOpen) return; panelLive = true; demoFires.forEach((e) => e.setOn(e.vis)); }, 280); // the tile effects start after the panel has finished sliding in
     const g = panel.querySelector('.fx-stage .msg-bubble[data-fx="gift"]');
     if (g) giftTimer = setInterval(() => { const o = g.classList.toggle('opened'); if (o) { g.classList.add('revealing'); setTimeout(() => g.classList.remove('revealing'), 700); } }, 2800);
     if (C().expand) C().expand();
   }
   function hidePanel() {
     panel.classList.remove('open'); btn.classList.remove('active'); panelOpen = false; panel.classList.remove('kb');
-    clearInterval(giftTimer); giftTimer = null; panelVis = false; demoFires.forEach((e) => e.setOn(false)); if (C().expand) C().expand();
+    clearInterval(giftTimer); giftTimer = null; panelVis = false; panelLive = false; demoFires.forEach((e) => e.setOn(false)); if (C().expand) C().expand();
+    panel.classList.add('closing'); clearTimeout(panel._ct); panel._ct = setTimeout(() => panel.classList.remove('closing'), 180);
   }
   function closePanel() { if (panelOpen) FRNav.back('fx'); }
   input.addEventListener('focus', () => { if (panelOpen) panel.classList.add('kb'); });
