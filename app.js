@@ -1350,32 +1350,37 @@
   // Stay pinned to the newest message when the chat area changes size
   // (keyboard opens, reply bar appears, banner closes) - but only if the
   // reader was already at the bottom.
-  let pinnedToBottom = true, kbHold = 0, touchedAt = 0;
+  let pinnedToBottom = true, kbHold = 0, touchedAt = 0, replyHold = 0, flipA = null;
   // After the keyboard opens/closes (or the viewport changes) keep the newest message in view
-  function stickBottomSoon() {
-    if (!pinnedToBottom && Date.now() >= kbHold) return;
-    [0, 100, 250, 450, 700].forEach((ms) => setTimeout(() => {
-      if (Date.now() - touchedAt < 500) return; // the reader is touching / scrolling: never fight his finger
-      if (pinnedToBottom || Date.now() < kbHold) messagesWrap.scrollTop = messagesWrap.scrollHeight;
-    }, ms));
-  }
-  messagesWrap.addEventListener('scroll', () => { pinnedToBottom = (messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < 48) || (Date.now() < kbHold && Date.now() - touchedAt > 500); }, { passive: true });
+  function stickBottomSoon() { /* the ResizeObserver below keeps the position in the same frame: no timers any more */ }
+  messagesWrap.addEventListener('scroll', () => { pinnedToBottom = messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < 48; }, { passive: true });
   ['touchstart', 'touchmove', 'wheel', 'pointerdown'].forEach((ev) => messagesWrap.addEventListener(ev, () => { touchedAt = Date.now(); if (kbHold) { kbHold = 0; pinnedToBottom = isNearBottom(); } }, { passive: true }));
   // The chat area changes height when the keyboard opens/closes: keep what the reader sees exactly in place
   // (pinned to the newest message, or the same messages above the keyboard), in the same frame, so nothing jumps.
+  // When the chat area changes height (keyboard, emoji / sticker / effects panel, reply bar) the content is repositioned at once, then the
+  // visual jump is replaced by a short slide (transform only: cheap, no layout per frame). The position is judged by where the reader REALLY was.
+  function flip(shift) { // `shift` = how far the content moved UP because of the scroll fix; slide it back to rest
+    if (!shift || Math.abs(shift) < 2 || !messagesList.animate) return;
+    let cur = 0; try { const m = getComputedStyle(messagesList).transform; if (m && m !== 'none') cur = new DOMMatrixReadOnly(m).m42; } catch (e) {}
+    if (flipA) flipA.forEach((x) => x.cancel());
+    const kf = [{ transform: 'translateY(' + (cur + shift) + 'px)' }, { transform: 'translateY(0)' }], o = { duration: 230, easing: 'cubic-bezier(.22,.8,.24,1)' };
+    flipA = [messagesList.animate(kf, o), typingRow.animate(kf, o)];
+  }
   let lastWrapH = messagesWrap.clientHeight;
   if (window.ResizeObserver) {
     new ResizeObserver(() => {
       const h = messagesWrap.clientHeight, d = lastWrapH - h; lastWrapH = h;
-      if (!d) return;
-      if (pinnedToBottom) messagesWrap.scrollTop = messagesWrap.scrollHeight;
-      else if (Date.now() - touchedAt > 120) messagesWrap.scrollTop += d;
+      if (!d || smoothRaf !== null || Date.now() - touchedAt < 120) return;
+      if (Date.now() < replyHold) return;                                   // replying: the message being answered stays exactly where it is
+      const before = messagesWrap.scrollTop, wasAtBottom = messagesWrap.scrollHeight - before - (h + d) < 48; // measured with the OLD height
+      messagesWrap.scrollTop = wasAtBottom ? messagesWrap.scrollHeight : before + d;
+      flip(messagesWrap.scrollTop - before);
     }).observe(messagesWrap);
   }
   // ONE rule for "stay at the newest message": whenever the content or the typing row changes height while the reader is at the
   // bottom, the position is corrected in the same frame (before paint). No delayed snaps, no timers fighting each other.
   if (window.ResizeObserver) {
-    const stick = new ResizeObserver(() => { if (pinnedToBottom && smoothRaf === null && Date.now() - touchedAt > 120) messagesWrap.scrollTop = messagesWrap.scrollHeight; });
+    const stick = new ResizeObserver(() => { if (pinnedToBottom && smoothRaf === null && Date.now() >= replyHold && Date.now() - touchedAt > 120) messagesWrap.scrollTop = messagesWrap.scrollHeight; });
     stick.observe(messagesList); stick.observe(typingRow);
   }
   // Rows added above the reader (older history, date dividers, grouping) must not move what he is looking at.
@@ -1396,7 +1401,7 @@
   const syncDock = () => {
     if (document.querySelector('.composer.growing')) return; // the final height was reserved at the start of the animation
     document.documentElement.style.setProperty('--dock-h', bottomDock.offsetHeight + 'px');
-    if (pinnedToBottom) messagesWrap.scrollTop = messagesWrap.scrollHeight;
+    if (pinnedToBottom && smoothRaf === null) { const before = messagesWrap.scrollTop; messagesWrap.scrollTop = messagesWrap.scrollHeight; flip(messagesWrap.scrollTop - before); } // panel / reply bar opened or closed: slide instead of jumping
   };
   if (window.ResizeObserver) new ResizeObserver(syncDock).observe(bottomDock);
   syncDock();
@@ -1640,45 +1645,51 @@
     })(t0);
   }
 
-  // ---------- Smoke text effect (message edit): the old text drifts away like light cigarette smoke, the new text is typed out of it ----------
-  const smokeSprites = {};
-  function smokeSprite(key) { // one soft puff, drawn once per colour and reused (cheap)
-    if (smokeSprites[key]) return smokeSprites[key];
-    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    gr.addColorStop(0, 'rgba(' + key + ',.85)'); gr.addColorStop(.35, 'rgba(' + key + ',.38)'); gr.addColorStop(.7, 'rgba(' + key + ',.1)'); gr.addColorStop(1, 'rgba(' + key + ',0)');
-    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-    return (smokeSprites[key] = c);
+  // ---------- Edit effect: the old text dissolves into glowing sparkles (theme colours), the new text materialises with a soft glow ----------
+  const sparkCache = {};
+  const toRGB = (c) => { c = String(c || '').trim(); let m = /^#([0-9a-f]{6})$/i.exec(c); if (m) return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4), 16)]; m = /(\d+)\D+(\d+)\D+(\d+)/.exec(c); return m ? [+m[1], +m[2], +m[3]] : [255, 255, 255]; };
+  function sparkSprite(rgb, star) {
+    const key = rgb.join(',') + (star ? 's' : 'd'); if (sparkCache[key]) return sparkCache[key];
+    const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d');
+    if (star) { // 4-point twinkle
+      g.translate(24, 24); g.fillStyle = 'rgb(' + rgb + ')'; g.shadowColor = 'rgb(' + rgb + ')'; g.shadowBlur = 7; g.beginPath();
+      for (let i = 0; i < 8; i++) { const an = i * Math.PI / 4 - Math.PI / 2, r = i % 2 ? 3.4 : 17; g.lineTo(Math.cos(an) * r, Math.sin(an) * r); }
+      g.closePath(); g.fill();
+    } else { // soft glowing dot
+      const gr = g.createRadialGradient(24, 24, 0, 24, 24, 22); gr.addColorStop(0, 'rgba(255,255,255,.95)'); gr.addColorStop(.18, 'rgba(' + rgb + ',.95)'); gr.addColorStop(.5, 'rgba(' + rgb + ',.28)'); gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 48, 48);
+    }
+    return (sparkCache[key] = c);
   }
-  function smokeColor(el) { // the text colour, lightened toward smoke grey
-    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(el).color) || [0, 235, 235, 240], f = (v) => Math.round(v * .3 + 238 * .7);
-    return f(+m[1]) + ',' + f(+m[2]) + ',' + f(+m[3]);
-  }
-  function runSmoke(row, words, delays, key, light) {
-    const rr = row.getBoundingClientRect(), M = 70, dpr = Math.min(window.devicePixelRatio || 1, 1.5), W = Math.ceil(rr.width + M * 2), H = Math.ceil(rr.height + M * 2);
+  function runSparkle(row, words, delays, light) {
+    const cs = getComputedStyle(document.documentElement), pal = [cs.getPropertyValue('--neon-cyan'), cs.getPropertyValue('--accent-light'), cs.getPropertyValue('--neon-pink'), '#ffffff'].map(toRGB);
+    const rr = row.getBoundingClientRect(), M = 60, dpr = Math.min(window.devicePixelRatio || 1, 1.5), W = Math.ceil(rr.width + M * 2), H = Math.ceil(rr.height + M * 2);
     const cv = document.createElement('canvas'); cv.className = 'dust-canvas'; cv.width = W * dpr; cv.height = H * dpr;
     cv.style.cssText = 'position:absolute;pointer-events:none;z-index:7;left:' + (-M) + 'px;top:' + (-M) + 'px;width:' + W + 'px;height:' + H + 'px;';
     row.appendChild(cv);
     const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
-    const sp = smokeSprite(key); let P = [];
+    let P = [];
     words.forEach((w, i) => {
-      const r = w.getBoundingClientRect(), n = Math.max(2, Math.min(5, Math.round(r.width / 16)));
+      const r = w.getBoundingClientRect(), n = Math.max(1, Math.min(3, Math.round(r.width / 30)));
       for (let k = 0; k < n; k++) P.push({
-        x: r.left - rr.left + M + r.width * (k + .5) / n, y: r.top - rr.top + M + r.height * .55, d: (delays[i] || 0) + k * 40 + Math.random() * 60,
-        L: (light ? 850 : 1100) + Math.random() * 450, rise: (light ? 38 : 62) + Math.random() * 60, amp: 6 + Math.random() * 11, f: 2 + Math.random() * 2.4, ph: Math.random() * 6.28,
-        drift: (Math.random() - .35) * 32, r0: 10 + Math.random() * 6, r1: 30 + Math.random() * 24, a: (light ? .26 : .52) + Math.random() * .2
+        x: r.left - rr.left + M + r.width * (k + .5) / n + (Math.random() - .5) * 8, y: r.top - rr.top + M + r.height * (.3 + Math.random() * .5), d: (delays[i] || 0) + k * 30 + Math.random() * 70,
+        L: (light ? 520 : 700) + Math.random() * 380, rise: (light ? 14 : 26) + Math.random() * 40, amp: 3 + Math.random() * 7, f: 3 + Math.random() * 3, ph: Math.random() * 6.28, drift: (Math.random() - .5) * 22,
+        s: (light ? 8 : 10) + Math.random() * 10, star: Math.random() < .35, c: pal[(Math.random() * pal.length) | 0], rot: (Math.random() - .5) * 1.6
       });
     });
-    if (P.length > 120) { const st = P.length / 120; P = P.filter((_, i) => Math.floor(i / st) !== Math.floor((i - 1) / st)); }
+    if (P.length > 80) { const st = P.length / 80; P = P.filter((_, i) => Math.floor(i / st) !== Math.floor((i - 1) / st)); }
     const t0 = performance.now(), end = P.reduce((m, p) => Math.max(m, p.d + p.L), 0) + 30;
     (function frame(now) {
       if (!cv.isConnected) return;
       const el = now - t0; ctx.clearRect(0, 0, W, H);
       for (let i = 0; i < P.length; i++) {
         const p = P[i], t = (el - p.d) / p.L; if (t <= 0 || t >= 1) continue;
-        const e = 1 - Math.pow(1 - t, 2.2);                                    // quick lift-off, slow float
-        const x = p.x + p.drift * e + Math.sin(t * p.f * 3.14 + p.ph) * p.amp * (.3 + t), y = p.y - p.rise * e, r = p.r0 + (p.r1 - p.r0) * e;
-        ctx.globalAlpha = p.a * Math.pow(t < .15 ? t / .15 : (1 - t) / .85, 1.3);
-        ctx.drawImage(sp, x - r, y - r * 1.2, r * 2, r * 2.4);
+        const e = 1 - Math.pow(1 - t, 2), x = p.x + p.drift * e + Math.sin(t * p.f + p.ph) * p.amp, y = p.y - p.rise * e;
+        const tw = .65 + .35 * Math.sin(t * 22 + p.ph), sz = p.s * (p.star ? (.55 + .6 * Math.sin(Math.PI * t)) : (1 - .5 * t));
+        ctx.globalAlpha = Math.pow(Math.sin(Math.PI * t), .7) * tw;
+        const sp = sparkSprite(p.c, p.star);
+        if (p.star) { ctx.save(); ctx.translate(x, y); ctx.rotate(p.rot * t * 3); ctx.drawImage(sp, -sz / 2, -sz / 2, sz, sz); ctx.restore(); }
+        else ctx.drawImage(sp, x - sz / 2, y - sz / 2, sz, sz);
       }
       if (el < end) requestAnimationFrame(frame); else cv.remove();
     })(t0);
@@ -1687,13 +1698,13 @@
     const words = wordify(el); if (!words.length) return 0;
     const n = words.length, max = Math.min(120, n * 14), list = words.map((_, i) => (n > 1 ? i / (n - 1) : 0) * max * .8 + Math.random() * max * .2);
     words.forEach((w, i) => { w.style.animationDelay = list[i] + 'ms'; w.classList.add('sm-out'); });
-    runSmoke(row, words, list, smokeColor(el), false);
+    runSparkle(row, words, list, false);
     return max + 300;
   }
   function assembleText(el, words, row) {
     const n = words.length, max = Math.min(260, n * 24), list = words.map((_, i) => (n > 1 ? i / (n - 1) : 0) * max);
     words.forEach((w, i) => { w.style.animationDelay = list[i] + 'ms'; w.classList.remove('dw-hidden'); w.classList.add('sm-in'); });
-    runSmoke(row, words, list.map((d) => d + 40), smokeColor(el), true);
+    runSparkle(row, words, list.map((d) => d + 40), true);
     return max + 220;
   }
 
@@ -2217,6 +2228,7 @@
   // Reply flow
   // ========================================================
   function startReply(key, data) {
+    replyHold = Date.now() + 1800;
     data = (allMessagesByKey.get(key) || {}).data || data;
     cancelEdit();
     activeReply = { key, sender: data.senderName || 'مجهول', text: quoteOf(data) };
@@ -2243,6 +2255,7 @@
   // in a distinct "edit mode" so there's no separate UI to build.
   // ========================================================
   function startEdit(key, data) {
+    replyHold = Date.now() + 1800;
     if (!canEdit(key)) { showSystemError(EDIT_ERR); return; }
     data = (allMessagesByKey.get(key) || {}).data || data;
     cancelReply();
@@ -2706,8 +2719,7 @@
       document.activeElement === messageInput || emojiPanelOpen || !!messageInput.value.trim() || (window.FRFx && FRFx.isOpen()));
   }
   messageInput.addEventListener('focus', updateComposerExpanded);
-  messageInput.addEventListener('focus', () => { if (isNearBottom()) { pinnedToBottom = true; kbHold = Date.now() + 1100; } stickBottomSoon(); });
-  messageInput.addEventListener('blur', () => { if (isNearBottom()) { kbHold = Date.now() + 700; stickBottomSoon(); } });
+  messageInput.addEventListener('focus', () => { if (isNearBottom()) pinnedToBottom = true; });
   messageInput.addEventListener('blur', () => setTimeout(updateComposerExpanded, 0));
 
   // touch light: a soft highlight follows the finger across the glass
@@ -2976,8 +2988,8 @@
       const bottom = bottomDock.getBoundingClientRect().top - 8;
       const el = entry.el.getBoundingClientRect();
       if (el.top >= top && el.bottom <= bottom) return;
-      const target = top + Math.max(0, (bottom - top - el.height) / 2);
-      smoothScrollToY(messagesWrap.scrollTop + (el.top - target), 320);
+      const delta = (el.top < top || el.height > bottom - top) ? el.top - top : el.bottom - bottom; // the smallest move that shows it
+      smoothScrollToY(messagesWrap.scrollTop + delta, 240);
     };
     let last = -1, stable = 0, tries = 0;
     const tick = () => {
