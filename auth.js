@@ -45,6 +45,14 @@ window.FRNav = (() => {
       if (pend || !t || t.name !== name) return;
       pend = true; pendTimer = setTimeout(() => { pend = false; flush(); }, 700); history.back();
     },
+    // swaps the top layer in place (panel -> panel) without touching browser history
+    replace(oldName, name, close) {
+      const t = layers[layers.length - 1];
+      if (pend || !t || t.name !== oldName) return false;
+      layers[layers.length - 1] = { name, close };
+      try { t.close(); } catch (e) {}
+      return true;
+    },
     has(name) { return layers.some((l) => l.name === name); },
     exit() { exiting = true; history.back(); }
   };

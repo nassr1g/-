@@ -405,20 +405,10 @@
   });
 
   function autoGrow() {
-    const prev = messageInput.offsetHeight;
-    messageInput.style.transition = 'none';
     messageInput.style.height = 'auto';
-    const full = messageInput.scrollHeight, target = Math.min(full, 110);
+    const full = messageInput.scrollHeight;
+    messageInput.style.height = Math.min(full, 110) + 'px';
     messageInput.style.overflowY = full > 110 ? 'auto' : 'hidden';
-    if (prev) { messageInput.style.height = prev + 'px'; void messageInput.offsetHeight; }
-    messageInput.style.transition = '';
-    messageInput.style.height = target + 'px';
-    if (prev && target !== prev && composerEl) {
-      composerEl.classList.add('growing'); dockPrev = null;
-      document.documentElement.style.setProperty('--dock-h', (bottomDock.offsetHeight + (target - prev)) + 'px');
-      if (pinnedToBottom) messagesWrap.scrollTop = messagesWrap.scrollHeight;
-      clearTimeout(autoGrow._t); autoGrow._t = setTimeout(() => { composerEl.classList.remove('growing'); syncDock(); }, 450);
-    }
     sendBtn.classList.toggle('empty', !messageInput.value.trim());
     updateComposerExpanded();
     scheduleDraft();
@@ -1295,14 +1285,13 @@
 
   function scrollToBottom() {
     messagesWrap.scrollTop = messagesWrap.scrollHeight; lastTop = messagesWrap.scrollTop;             // now (same frame as the new row) ...
-    requestAnimationFrame(() => { messagesWrap.scrollTop = messagesWrap.scrollHeight; }); // ... and once more after late layout
     pinnedToBottom = true;
     unseenNewCount = 0;
     updateJumpBtn();
   }
   function isNearBottom() {
     const threshold = 140;
-    return messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < threshold;
+    return (pinnedToBottom && !!messagesList._sa) || messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < threshold;
   }
   // Auto-scroll only if the user is already at/near the bottom. Otherwise
   // (they're reading older messages) leave their scroll position alone and
@@ -1352,46 +1341,11 @@
   // reader was already at the bottom.
   let pinnedToBottom = true, kbHold = 0, touchedAt = 0, replyHold = 0, lastTop = 0, dockPrev = null;
   const IOS = 'cubic-bezier(.25,.8,.25,1)', FLIP_MS = 420; // the same calm, damped curve for every layout slide
-  // After the keyboard opens/closes (or the viewport changes) keep the newest message in view
-  function stickBottomSoon() { /* the ResizeObserver below keeps the position in the same frame: no timers any more */ }
-  messagesWrap.addEventListener('scroll', () => { lastTop = messagesWrap.scrollTop; pinnedToBottom = messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < 24; }, { passive: true });
+  messagesWrap.addEventListener('scroll', () => {
+    if (messagesList._sa && Date.now() - touchedAt > 300) return; // our own slide, not the reader
+    lastTop = messagesWrap.scrollTop; pinnedToBottom = messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < 24;
+  }, { passive: true });
   ['touchstart', 'touchmove', 'wheel', 'pointerdown'].forEach((ev) => messagesWrap.addEventListener(ev, () => { touchedAt = Date.now(); if (kbHold) { kbHold = 0; pinnedToBottom = isNearBottom(); } }, { passive: true }));
-  // The chat area changes height when the keyboard opens/closes: keep what the reader sees exactly in place
-  // (pinned to the newest message, or the same messages above the keyboard), in the same frame, so nothing jumps.
-  // When the chat area changes height (keyboard, emoji / sticker / effects panel, reply bar) the content is repositioned at once, then the
-  // visual jump is replaced by a short slide (transform only: cheap, no layout per frame). The position is judged by where the reader REALLY was.
-  // Slides an element from `from` px away back to rest (transform only). The first painted frame is already the OLD position, so nothing flashes.
-  function slideEl(el, from) {
-    if (!el.animate || !from) return;
-    let cur = 0; try { const m = getComputedStyle(el).transform; if (m && m !== 'none') cur = new DOMMatrixReadOnly(m).m42; } catch (e) {}
-    if (el._sa) el._sa.cancel();
-    const f = 'translateY(' + (cur + from) + 'px)';
-    el.style.transform = f;
-    const an = el.animate([{ transform: f }, { transform: 'translateY(0)' }], { duration: FLIP_MS, easing: IOS });
-    an.onfinish = () => { el.style.transform = ''; if (el._sa === an) el._sa = null; };
-    el._sa = an;
-  }
-  function flip(shift) { if (!shift || Math.abs(shift) < 2) return; slideEl(messagesList, shift); slideEl(typingRow, shift); } // chat content: `shift` = how far it moved UP
-  let lastWrapH = messagesWrap.clientHeight; lastTop = messagesWrap.scrollTop;
-  if (window.ResizeObserver) {
-    new ResizeObserver(() => {
-      const h = messagesWrap.clientHeight, d = lastWrapH - h; lastWrapH = h;
-      if (!d) return;
-      if (Math.abs(d) >= 30) slideEl(bottomDock, d);                       // the composer follows the keyboard instead of jumping
-      if (smoothRaf !== null || Date.now() - touchedAt < 120 || Date.now() < replyHold) { lastTop = messagesWrap.scrollTop; return; }
-      // When the area GROWS and the reader was at the bottom, the browser has already moved scrollTop itself (clamped): reconstruct what he had.
-      const S = messagesWrap.scrollHeight, cur = messagesWrap.scrollTop, atBottomNow = S - cur - h < 48, wasAtBottom = atBottomNow || S - cur - (h + d) < 48;
-      const pre = (atBottomNow && d < 0) ? S - (h + d) : cur;
-      messagesWrap.scrollTop = wasAtBottom ? S : cur + d;
-      flip(messagesWrap.scrollTop - pre); lastTop = messagesWrap.scrollTop;
-    }).observe(messagesWrap);
-  }
-  // ONE rule for "stay at the newest message": whenever the content or the typing row changes height while the reader is at the
-  // bottom, the position is corrected in the same frame (before paint). No delayed snaps, no timers fighting each other.
-  if (window.ResizeObserver) {
-    const stick = new ResizeObserver(() => { if (pinnedToBottom && smoothRaf === null && Date.now() >= replyHold && Date.now() - touchedAt > 120) messagesWrap.scrollTop = messagesWrap.scrollHeight; });
-    stick.observe(messagesList); stick.observe(typingRow);
-  }
   // Rows added above the reader (older history, date dividers, grouping) must not move what he is looking at.
   function firstVisibleRow() {
     const top = messagesWrap.getBoundingClientRect().top, kids = messagesList.children;
@@ -1405,23 +1359,47 @@
     fn();
     if (an && an.isConnected) { const d = an.getBoundingClientRect().top - t0; if (d) messagesWrap.scrollTop += d; }
   }
-  // The composer area floats over the chat (messages scroll beneath the glass);
-  // keep the chat's bottom padding equal to its height.
-  const dockMetrics = () => { const H = bottomDock.offsetHeight; return { H, kids: Array.from(bottomDock.children).map((c) => (c.offsetParent ? H - c.offsetTop : null)) }; };
-  const syncDock = () => {
-    if (document.querySelector('.composer.growing')) return; // the final height was reserved at the start of the animation
-    const pre = messagesWrap.scrollTop, now = dockMetrics(); // read BEFORE the padding changes (that is what can clamp the position)
-    document.documentElement.style.setProperty('--dock-h', now.H + 'px');
-    // a panel / reply bar opened or closed: whatever it pushed (composer, the panel itself) slides to its new place, together with the chat
-    const big = !!dockPrev && dockPrev.kids.length === now.kids.length && Math.abs(now.H - dockPrev.H) >= 30; // panel / reply bar, not the composer growing a line
-    if (big) Array.from(bottomDock.children).forEach((c, k) => { const x = dockPrev.kids[k], y = now.kids[k]; if (x != null && y != null && Math.abs(y - x) >= 2) slideEl(c, y - x); });
-    dockPrev = now;
-    if (pinnedToBottom && smoothRaf === null) messagesWrap.scrollTop = messagesWrap.scrollHeight;
-    if (big) flip(messagesWrap.scrollTop - pre);   // small per-frame changes (padding easing) are only followed, never re-started as slides
+  // ONE layout controller for keyboard, panels, reply bar, typing row and new messages.
+  // Reader at the bottom: stay there and slide from the old on-screen position. Reader higher up: scrollTop is never touched.
+  const composerBar = bottomDock.querySelector('.composer');
+  const SLIDE = { duration: 260, easing: IOS };
+  const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let seenRow = null, seenY = 0, seenDock = null;
+  const rowY = (r) => r.offsetTop - Math.max(0, messagesWrap.scrollHeight - messagesWrap.clientHeight); // position when at the bottom
+  function lastRow() {
+    for (let el = messagesList.lastElementChild; el; el = el.previousElementSibling) if (el.classList.contains('msg-row') && el.style.maxHeight !== '0px') return el;
+    return null;
+  }
+  function stopSlide(el) { // cancels a running slide and returns where it was, so the next one continues from there
+    if (!el._sa) return 0;
+    const m = getComputedStyle(el).transform, y = m && m !== 'none' ? new DOMMatrixReadOnly(m).m42 : 0;
+    el._sa.cancel(); el._sa = null; return y;
+  }
+  function slide(el, from) {
+    if (calm || !el.animate || Math.abs(from) < 1 || Math.abs(from) > window.innerHeight * .8) return;
+    const a = el.animate([{ transform: 'translateY(' + from + 'px)' }, { transform: 'translateY(0)' }], SLIDE);
+    a.onfinish = () => { if (el._sa === a) el._sa = null; };
+    el._sa = a;
+  }
+  function syncDock() {
+    const l = stopSlide(messagesList), t = stopSlide(typingRow), d = stopSlide(bottomDock);
+    document.documentElement.style.setProperty('--dock-h', bottomDock.offsetHeight + 'px');
+    let move = 0;
+    if (pinnedToBottom && smoothRaf === null) {
+      if (seenRow && seenRow.isConnected) move = seenY - rowY(seenRow);
+      messagesWrap.scrollTop = messagesWrap.scrollHeight;
+    }
+    const dockY = bottomDock.offsetTop + composerBar.offsetTop, dockMove = seenDock === null ? 0 : seenDock - dockY;
+    if (!bootHold) { slide(messagesList, l + move); slide(typingRow, t + move); slide(bottomDock, d + dockMove); }
+    seenDock = dockY; seenRow = lastRow(); seenY = seenRow ? rowY(seenRow) : 0;
     lastTop = messagesWrap.scrollTop;
-  };
-  window.FRSyncDock = () => syncDock(); // called right after a class change, in the same task: the slide is in place before the first frame is painted
-  if (window.ResizeObserver) new ResizeObserver(syncDock).observe(bottomDock);
+  }
+  window.FRSyncDock = () => syncDock();
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(() => syncDock());
+    [bottomDock, messagesList, typingRow].forEach((el) => ro.observe(el));
+    ro.observe(messagesWrap, { box: 'border-box' }); // border-box: our own padding change must not re-trigger
+  }
   syncDock();
   messagesWrap.addEventListener('scroll', () => {
     if (isNearBottom()) {
@@ -1931,6 +1909,8 @@
   // ========================================================
   function attachGestures(row, shell, swipeIcon, key, data, mine) {
     let startX = 0, startY = 0, dx = 0, dy = 0;
+    let dragging = false;
+    let decided = false;
     let pointerId = null;
     let longPressTimer = null;
     let longPressFired = false;
@@ -1941,7 +1921,7 @@
       pointerId = e.pointerId;
       startX = e.clientX; startY = e.clientY;
       dx = 0; dy = 0;
-      longPressFired = false;
+      dragging = false; decided = false; longPressFired = false;
 
       if (!selectMode) longPressTimer = setTimeout(() => {
         longPressFired = true;
@@ -1956,13 +1936,57 @@
 
     function onPointerMove(e) {
       if (pointerId !== e.pointerId) return;
+      if (selectMode) return;
       dx = e.clientX - startX; dy = e.clientY - startY;
-      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) clearTimeout(longPressTimer); // moved: no longer a tap/long-press
+
+      if (!decided) {
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+          decided = true;
+          if (Math.abs(dx) > Math.abs(dy) * 1.3) {
+            dragging = true;
+            clearTimeout(longPressTimer);
+          } else {
+            dragging = false;
+            clearTimeout(longPressTimer);
+            cleanup();
+            return;
+          }
+        } else return;
+      }
+      if (!dragging) return;
+
+      clearTimeout(longPressTimer);
+      e.preventDefault();
+      let clamped = dx;
+      if (Math.abs(clamped) > SWIPE_MAX_PX) {
+        const over = Math.abs(clamped) - SWIPE_MAX_PX;
+        const damped = SWIPE_MAX_PX + over * 0.25;
+        clamped = clamped < 0 ? -damped : damped;
+      }
+      shell.classList.add('dragging');
+      shell.style.transform = `translateX(${clamped}px)`;
+
+      const progress = Math.min(Math.abs(dx) / SWIPE_TRIGGER_PX, 1);
+      swipeIcon.classList.add('show');
+      swipeIcon.style.opacity = String(progress);
+      swipeIcon.style.transform = `translateY(-50%) scale(${0.35 + progress * 0.65})`;
+      swipeIcon.classList.toggle('ready', progress >= 1);
     }
 
     function onPointerUp(e) {
       clearTimeout(longPressTimer);
-      if (!longPressFired && e && e.type === 'pointerup' && Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+      const triggeredReply = dragging && Math.abs(dx) >= SWIPE_TRIGGER_PX;
+
+      shell.classList.remove('dragging');
+      shell.style.transform = '';
+      swipeIcon.classList.remove('show', 'ready');
+      swipeIcon.style.opacity = '';
+      swipeIcon.style.transform = '';
+
+      if (triggeredReply) {
+        if (navigator.vibrate) navigator.vibrate(18);
+        startReply(key, data);
+      } else if (!dragging && !longPressFired && e && e.type === 'pointerup' && Math.abs(dx) < 10 && Math.abs(dy) < 10) {
         handleTap(e, key);
       }
       cleanup();
@@ -1972,7 +1996,7 @@
       row.removeEventListener('pointermove', onPointerMove);
       row.removeEventListener('pointerup', onPointerUp);
       row.removeEventListener('pointercancel', onPointerUp);
-      pointerId = null;
+      pointerId = null; dragging = false; decided = false;
     }
 
     row.addEventListener('pointerdown', onPointerDown);
@@ -2208,8 +2232,7 @@
     replyPreviewWho.textContent = activeReply.sender;
     replyPreviewTxt.textContent = activeReply.text;
     showReplyPreview();
-    messageInput.focus();
-    revealMessage(key); // the replied message must stay visible above the keyboard
+    messageInput.focus({ preventScroll: true });
   }
   let prevHideT = null;
   function showReplyPreview() { clearTimeout(prevHideT); replyPreview.classList.remove('closing'); replyPreview.style.display = 'flex'; syncDock(); }
@@ -2241,7 +2264,6 @@
     messageInput.focus();
     const len = messageInput.value.length;
     messageInput.setSelectionRange(len, len);
-    revealMessage(key);
   }
   function cancelEdit() {
     editingKey = null;
@@ -2471,11 +2493,10 @@
     messageInput.value = val.slice(0, start) + emoji + val.slice(end);
     const newPos = start + emoji.length;
     messageInput.setSelectionRange(newPos, newPos);
-    messageInput.focus();
     autoGrow();
   }
 
-  function openEmojiPanel() { if (window.FRFx) FRFx.closePanel(); if (!emojiPanelOpen) FRNav.push('emoji', hideEmojiPanel); if (window.FRStickers) FRStickers.panelOpened(!!pendingReactionTargetKey); emojiPanel.classList.remove('closing'); emojiPanel.classList.add('open'); emojiToggleBtn.classList.add('active'); emojiPanelOpen = true; updateComposerExpanded(); syncDock(); }
+  function openEmojiPanel() { if (window.FRKb && FRKb.isOpen()) { FRKb.whenClosed(openEmojiPanel); return; } if (document.activeElement === messageInput) messageInput.blur(); bottomDock.classList.remove('swap'); if (!emojiPanelOpen && !FRNav.replace('fx', 'emoji', hideEmojiPanel)) FRNav.push('emoji', hideEmojiPanel); if (window.FRFx) FRFx.closePanel(); if (window.FRStickers) FRStickers.panelOpened(!!pendingReactionTargetKey); emojiPanel.classList.remove('closing'); emojiPanel.classList.add('open'); emojiToggleBtn.classList.add('active'); emojiPanelOpen = true; updateComposerExpanded(); syncDock(); }
   function closeEmojiPanel() { if (emojiPanelOpen) FRNav.back('emoji'); }
   function hideEmojiPanel() { if (window.FRStickers) FRStickers.panelClosed(); emojiPanel.classList.remove('open'); emojiPanel.classList.add('closing'); clearTimeout(emojiPanel._ct); emojiPanel._ct = setTimeout(() => emojiPanel.classList.remove('closing'), 460); syncDock(); emojiToggleBtn.classList.remove('active'); emojiPanelOpen = false; pendingReactionTargetKey = null; updateComposerExpanded(); }
   emojiToggleBtn.addEventListener('click', () => { if (emojiPanelOpen) closeEmojiPanel(); else openEmojiPanel(); });
@@ -2708,31 +2729,38 @@
   // When a phone keyboard overlays the page (visual viewport shrinks), resize the app to the
   // visible area so the capsule rides on top of the keyboard instead of hiding behind it.
   (function followKeyboard() {
-    const vv = window.visualViewport;
-    const appEl = document.querySelector('.app');
-    if (!vv || !appEl) return;
+    const vv = window.visualViewport, appEl = document.querySelector('.app');
     const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-    let baseH = Math.max(window.innerHeight, vv.height);
-    let wasOpen = false;
-    const sync = () => {
-      if (vv.height > baseH) baseH = vv.height;
-      const open = vv.height < baseH - 120;
-      // keyboard dismissed with the system button: let the capsule go back to its resting shape
-      if (coarse && wasOpen && !open && document.activeElement === messageInput && !emojiPanelOpen) messageInput.blur();
-      wasOpen = open;
-      if (window.innerHeight - vv.height > 80) {
-        document.documentElement.style.setProperty('--app-h', vv.height + 'px');
-        appEl.style.transform = vv.offsetTop ? 'translateY(' + vv.offsetTop + 'px)' : '';
-      } else {
-        document.documentElement.style.removeProperty('--app-h');
-        appEl.style.transform = '';
-      }
+    let open = false, pending = null, waitT = null, dropT = null;
+    const runPending = () => { clearTimeout(waitT); const f = pending; pending = null; if (f) f(); };
+    function dropPanels() { // the keyboard takes the panel's place in a single step
+      clearTimeout(dropT);
+      if (!emojiPanelOpen && !bottomDock.querySelector('.fx-panel.open')) return;
+      bottomDock.classList.add('swap');
+      closeEmojiPanel(); if (window.FRFx) FRFx.closePanel();
+    }
+    window.FRKb = { // opening a panel waits for the keyboard to leave, so both never stack
+      isOpen: () => open,
+      whenClosed(fn) { pending = fn; messageInput.blur(); clearTimeout(waitT); waitT = setTimeout(runPending, 500); }
     };
-    let kbRaf = 0; // one update per frame while the keyboard animates
-    const onVV = () => { if (kbRaf) return; kbRaf = requestAnimationFrame(() => { kbRaf = 0; sync(); stickBottomSoon(); }); };
-    vv.addEventListener('resize', onVV);
-    vv.addEventListener('scroll', onVV);
-    window.addEventListener('orientationchange', () => setTimeout(() => { baseH = vv.height; sync(); }, 450));
+    messageInput.addEventListener('focus', () => { pending = null; clearTimeout(dropT); dropT = setTimeout(dropPanels, coarse ? 450 : 0); });
+    messageInput.addEventListener('blur', () => clearTimeout(dropT));
+    if (!vv || !appEl) return;
+    let baseH = Math.max(window.innerHeight, vv.height), baseW = window.innerWidth;
+    const sync = () => {
+      if (window.innerWidth !== baseW) { baseW = window.innerWidth; baseH = vv.height; }
+      if (vv.height > baseH) baseH = vv.height;
+      const was = open; open = vv.height < baseH - 120;
+      const root = document.documentElement.style;
+      if (open) root.setProperty('--app-h', vv.height + 'px'); else root.removeProperty('--app-h');
+      appEl.style.top = open && vv.offsetTop ? vv.offsetTop + 'px' : '';
+      if (window.scrollY) window.scrollTo(0, 0);
+      if (open && !was && document.activeElement === messageInput) dropPanels();
+      if (coarse && was && !open) { if (document.activeElement === messageInput) messageInput.blur(); runPending(); }
+      syncDock(); // same frame as the size change
+    };
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
     sync();
   })();
 
@@ -2950,30 +2978,6 @@
     return w;
   }
 
-  // Bring a message into the visible area (above the keyboard) - used when editing mid-chat
-  function revealMessage(key) {
-    const run = () => {
-      const entry = allMessagesByKey.get(key);
-      if (!entry || !entry.el.isConnected) return;
-      const wrap = messagesWrap.getBoundingClientRect();
-      const top = wrap.top + 8;
-      const bottom = bottomDock.getBoundingClientRect().top - 8;
-      const el = entry.el.getBoundingClientRect();
-      if (el.top >= top && el.bottom <= bottom) return;
-      const delta = (el.top < top || el.height > bottom - top) ? el.top - top : el.bottom - bottom; // the smallest move that shows it
-      smoothScrollToY(messagesWrap.scrollTop + delta, 360);
-    };
-    let last = -1, stable = 0, tries = 0;
-    const tick = () => {
-      tries++;
-      const t = bottomDock.getBoundingClientRect().top;
-      stable = Math.abs(t - last) < 1 ? stable + 1 : 0; last = t;
-      if ((stable >= 6 && tries > 15) || tries > 70) { run(); setTimeout(run, 650); return; } // 2nd call only acts if still hidden
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  }
-
   // ---------- Presence: show as offline the moment the user leaves ----------
   function announcePresence() {
     if (!usersRef || !isConnected) return;
@@ -3052,7 +3056,7 @@
   }
 
   document.addEventListener('pointerdown', (e) => {
-    if (emojiPanelOpen && !e.target.closest('.emoji-panel') && !e.target.closest('#emojiToggleBtn') && !e.target.closest('#sendBtn')) closeEmojiPanel();
+    if (emojiPanelOpen && !e.target.closest('.emoji-panel') && !e.target.closest('.composer')) closeEmojiPanel();
   }, true);
 
   document.addEventListener('visibilitychange', () => {
@@ -3692,7 +3696,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-01.1'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.2'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;

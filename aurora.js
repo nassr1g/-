@@ -19,6 +19,7 @@
     // (A real change of width, e.g. rotation, resets it.)
     if (!baseW || iw !== baseW) { baseW = iw; h = ih; } else if (ih > h) h = ih;
     w = iw;
+    if (canvas.width === Math.floor(w * dpr) && canvas.height === Math.floor(h * dpr)) return; // keyboard: never clear the background
     canvas.width = w * dpr;
     canvas.height = h * dpr;
     canvas.style.width = w + 'px';

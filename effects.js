@@ -667,12 +667,15 @@
   }
   function openPanel() {
     if (panelOpen) return;
-    if (C().closeEmoji) C().closeEmoji();
+    if (window.FRKb && FRKb.isOpen()) { FRKb.whenClosed(openPanel); return; }
+    $('bottomDock').classList.remove('swap');
+    const swapped = FRNav.replace('emoji', 'fx', hidePanel);
+    if (!swapped && C().closeEmoji) C().closeEmoji();
     if (!built) build();
     $('fxSplSel').classList.toggle('dim', input.selectionStart === input.selectionEnd);
     panel.classList.add('open'); btn.classList.add('active'); panelOpen = true; if (window.FRSyncDock) FRSyncDock();
     if (document.activeElement === input) input.blur();
-    FRNav.push('fx', hidePanel); panelVis = true;
+    if (!swapped) FRNav.push('fx', hidePanel); panelVis = true;
     setTimeout(() => { if (!panelOpen) return; panelLive = true; demoFires.forEach((e) => e.setOn(e.vis)); }, 280); // the tile effects start after the panel has finished sliding in
     const g = panel.querySelector('.fx-stage .msg-bubble[data-fx="gift"]');
     if (g) giftTimer = setInterval(() => { const o = g.classList.toggle('opened'); if (o) { g.classList.add('revealing'); setTimeout(() => g.classList.remove('revealing'), 700); } }, 2800);
@@ -684,8 +687,6 @@
     panel.classList.add('closing'); clearTimeout(panel._ct); panel._ct = setTimeout(() => panel.classList.remove('closing'), 460); if (window.FRSyncDock) FRSyncDock();
   }
   function closePanel() { if (panelOpen) FRNav.back('fx'); }
-  input.addEventListener('focus', () => { if (panelOpen) panel.classList.add('kb'); });
-  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) panel.classList.remove('kb'); }, 120));
   btn.addEventListener('click', () => { if (panelOpen) closePanel(); else openPanel(); });
   document.addEventListener('pointerdown', (e) => { if (panelOpen && !e.target.closest('.fx-panel') && !e.target.closest('.composer')) closePanel(); }, true);
 

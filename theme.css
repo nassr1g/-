@@ -148,3 +148,15 @@ html.cp-editing .settings{-webkit-backdrop-filter:none;backdrop-filter:none;back
 .jump-bottom-btn,.mention-btn{transition:opacity .25s ease,transform .4s var(--ios)}
 .mention-panel{transition:opacity .25s ease,transform .38s var(--ios),visibility .38s}
 .app-toast{transition:opacity .3s ease,transform .45s var(--ios)}
+
+/* ===== v5: stable layout (one slide from app.js; CSS only fades) ===== */
+@media (max-width:560px){.app{position:fixed;top:0;left:0;right:0}}
+@media (min-width:561px) and (pointer:coarse){.app{height:var(--app-h,92vh)}}
+.chat-header{flex-shrink:0}
+.composer,.composer.expanded{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+.composer.expanded .composer-glass{transform:none}
+.composer-glass .composer-input{transition:none}
+.msg-row.appear,.reply-preview,.typing-row.show{animation:frFade .22s ease}
+.reply-preview.closing{transform:none}
+.bottom-dock.swap .emoji-panel{display:none}
+@keyframes frFade{from{opacity:0}}
