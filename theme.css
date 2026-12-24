@@ -160,3 +160,14 @@ html.cp-editing .settings{-webkit-backdrop-filter:none;backdrop-filter:none;back
 .reply-preview.closing{transform:none}
 .bottom-dock.swap .emoji-panel{display:none}
 @keyframes frFade{from{opacity:0}}
+
+/* ===== v6: real-height motion for panels and the reply bar ===== */
+.app{overflow:hidden;overflow:clip}
+.bottom-dock .emoji-panel{height:0;padding-bottom:0;opacity:1;transform:none;animation:none;visibility:hidden;transition:height .36s cubic-bezier(.4,0,.2,1),padding .36s cubic-bezier(.4,0,.2,1),visibility .36s}
+.bottom-dock .emoji-panel.open{height:calc(min(336px,42vh) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);visibility:visible}
+.bottom-dock .emoji-panel.closing{position:relative;top:auto;height:0;padding-bottom:0;visibility:visible}
+.bottom-dock.instant .emoji-panel{transition:none}
+.bottom-dock.swap .emoji-panel{display:none}
+.bottom-dock .reply-preview{flex-shrink:0;overflow:hidden;max-height:68px;transform:none;animation:frGrow .36s cubic-bezier(.4,0,.2,1);transition:max-height .36s cubic-bezier(.4,0,.2,1),margin .36s cubic-bezier(.4,0,.2,1),padding .36s cubic-bezier(.4,0,.2,1),border-width .36s,opacity .28s ease}
+.bottom-dock .reply-preview.closing{max-height:0;margin-top:0;margin-bottom:0;padding-top:0;padding-bottom:0;border-width:0;opacity:0;transform:none}
+@keyframes frGrow{from{max-height:0;margin-bottom:0;padding-top:0;padding-bottom:0;border-width:0;opacity:0}}

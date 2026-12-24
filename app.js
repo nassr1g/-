@@ -1291,7 +1291,7 @@
   }
   function isNearBottom() {
     const threshold = 140;
-    return (pinnedToBottom && !!messagesList._sa) || messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < threshold;
+    return (pinnedToBottom && (!!messagesList._sa || Date.now() < movingUntil)) || messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < threshold;
   }
   // Auto-scroll only if the user is already at/near the bottom. Otherwise
   // (they're reading older messages) leave their scroll position alone and
@@ -1342,7 +1342,7 @@
   let pinnedToBottom = true, kbHold = 0, touchedAt = 0, replyHold = 0, lastTop = 0, dockPrev = null;
   const IOS = 'cubic-bezier(.25,.8,.25,1)', FLIP_MS = 420; // the same calm, damped curve for every layout slide
   messagesWrap.addEventListener('scroll', () => {
-    if (messagesList._sa && Date.now() - touchedAt > 300) return; // our own slide, not the reader
+    if ((messagesList._sa || Date.now() < movingUntil) && Date.now() - touchedAt > 300) return; // our own slide, not the reader
     lastTop = messagesWrap.scrollTop; pinnedToBottom = messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < 24;
   }, { passive: true });
   ['touchstart', 'touchmove', 'wheel', 'pointerdown'].forEach((ev) => messagesWrap.addEventListener(ev, () => { touchedAt = Date.now(); if (kbHold) { kbHold = 0; pinnedToBottom = isNearBottom(); } }, { passive: true }));
@@ -1361,10 +1361,9 @@
   }
   // ONE layout controller for keyboard, panels, reply bar, typing row and new messages.
   // Reader at the bottom: stay there and slide from the old on-screen position. Reader higher up: scrollTop is never touched.
-  const composerBar = bottomDock.querySelector('.composer');
-  const SLIDE = { duration: 260, easing: IOS };
+  const SLIDE = { duration: 420, easing: IOS };
   const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  let seenRow = null, seenY = 0, seenDock = null;
+  let seenRow = null, seenY = 0, seenH = 0, movingUntil = 0;
   const rowY = (r) => r.offsetTop - Math.max(0, messagesWrap.scrollHeight - messagesWrap.clientHeight); // position when at the bottom
   function lastRow() {
     for (let el = messagesList.lastElementChild; el; el = el.previousElementSibling) if (el.classList.contains('msg-row') && el.style.maxHeight !== '0px') return el;
@@ -1381,17 +1380,24 @@
     a.onfinish = () => { if (el._sa === a) el._sa = null; };
     el._sa = a;
   }
-  function syncDock() {
-    const l = stopSlide(messagesList), t = stopSlide(typingRow), d = stopSlide(bottomDock);
-    document.documentElement.style.setProperty('--dock-h', bottomDock.offsetHeight + 'px');
+  // The dock and the header are never transformed: panels and the reply bar animate their real height (CSS)
+  // and the chat follows frame by frame. Only the message list gets a gentle slide.
+  function syncDock(keyboard) {
+    const left = stopSlide(messagesList), h = bottomDock.offsetHeight;
+    if (h !== seenH) { seenH = h; movingUntil = Date.now() + 150; }
+    document.documentElement.style.setProperty('--dock-h', h + 'px');
     let move = 0;
     if (pinnedToBottom && smoothRaf === null) {
       if (seenRow && seenRow.isConnected) move = seenY - rowY(seenRow);
       messagesWrap.scrollTop = messagesWrap.scrollHeight;
     }
-    const dockY = bottomDock.offsetTop + composerBar.offsetTop, dockMove = seenDock === null ? 0 : seenDock - dockY;
-    if (!bootHold) { slide(messagesList, l + move); slide(typingRow, t + move); slide(bottomDock, d + dockMove); }
-    seenDock = dockY; seenRow = lastRow(); seenY = seenRow ? rowY(seenRow) : 0;
+    const row = lastRow();
+    if (!bootHold) {
+      if (keyboard === true && move) slide(messagesList, Math.sign(move) * 14);       // keyboard: a soft settle only
+      else if (row !== seenRow && move > 0 && move < 220) slide(messagesList, left + move); // new message
+      else if (left) slide(messagesList, left);
+    }
+    seenRow = row; seenY = row ? rowY(row) : 0;
     lastTop = messagesWrap.scrollTop;
   }
   window.FRSyncDock = () => syncDock();
@@ -2240,9 +2246,10 @@
     if (replyPreview.style.display === 'none') return;
     replyPreview.classList.add('closing');
     clearTimeout(prevHideT);
-    prevHideT = setTimeout(() => { if (!activeReply && !editingKey) replyPreview.style.display = 'none'; replyPreview.classList.remove('closing'); syncDock(); }, 280);
+    prevHideT = setTimeout(() => { if (!activeReply && !editingKey) replyPreview.style.display = 'none'; replyPreview.classList.remove('closing'); syncDock(); }, 360);
   }
   function cancelReply() { activeReply = null; if (!editingKey) hideReplyPreview(); }
+  ['pointerdown', 'mousedown'].forEach((ev) => replyCancelBtn.addEventListener(ev, (e) => e.preventDefault())); // cancelling keeps the keyboard as it is
   replyCancelBtn.addEventListener('click', () => { cancelReply(); cancelEdit(); });
 
   // ========================================================
@@ -2732,7 +2739,7 @@
     const vv = window.visualViewport, appEl = document.querySelector('.app');
     const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     let open = false, pending = null, waitT = null, dropT = null;
-    const runPending = () => { clearTimeout(waitT); const f = pending; pending = null; if (f) f(); };
+    const runPending = () => { clearTimeout(waitT); const f = pending; pending = null; if (!f) return; bottomDock.classList.add('instant'); f(); setTimeout(() => bottomDock.classList.remove('instant'), 100); };
     function dropPanels() { // the keyboard takes the panel's place in a single step
       clearTimeout(dropT);
       if (!emojiPanelOpen && !bottomDock.querySelector('.fx-panel.open')) return;
@@ -2753,12 +2760,13 @@
       const was = open; open = vv.height < baseH - 120;
       const root = document.documentElement.style;
       if (open) root.setProperty('--app-h', vv.height + 'px'); else root.removeProperty('--app-h');
-      appEl.style.top = open && vv.offsetTop ? vv.offsetTop + 'px' : '';
-      if (window.scrollY) window.scrollTo(0, 0);
+      appEl.style.top = vv.offsetTop ? vv.offsetTop + 'px' : '';
+      if (!open && window.scrollY) window.scrollTo(0, 0);
       if (open && !was && document.activeElement === messageInput) dropPanels();
       if (coarse && was && !open) { if (document.activeElement === messageInput) messageInput.blur(); runPending(); }
-      syncDock(); // same frame as the size change
+      syncDock(was !== open); // same frame as the size change
     };
+    appEl.addEventListener('scroll', () => { appEl.scrollTop = 0; appEl.scrollLeft = 0; }); // the page frame never scrolls (header stays whole)
     vv.addEventListener('resize', sync);
     vv.addEventListener('scroll', sync);
     sync();
@@ -3696,7 +3704,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.2'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.3'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;

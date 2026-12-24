@@ -50,6 +50,8 @@ window.FRNav = (() => {
       const t = layers[layers.length - 1];
       if (pend || !t || t.name !== oldName) return false;
       layers[layers.length - 1] = { name, close };
+      const dock = document.getElementById('bottomDock'); // panel -> panel: same height, no animation
+      if (dock) { dock.classList.add('instant'); setTimeout(() => dock.classList.remove('instant'), 100); }
       try { t.close(); } catch (e) {}
       return true;
     },
