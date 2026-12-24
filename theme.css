@@ -123,3 +123,28 @@ html.cp-editing .settings{-webkit-backdrop-filter:none;backdrop-filter:none;back
 /* edit effect: words dissolve softly, the new text materialises with a glow in the theme colour */
 @keyframes smOut{to{opacity:0;filter:blur(5px);transform:translateY(-9px) scale(1.05)}}
 @keyframes smIn{0%{opacity:0;filter:blur(5px);transform:translateY(6px) scale(.96);text-shadow:0 0 14px var(--neon-cyan)}55%{text-shadow:0 0 10px var(--neon-cyan)}100%{opacity:1;filter:none;transform:none;text-shadow:0 0 0 transparent}}
+
+/* ===== v4: one calm, damped motion language (iOS-like) ===== */
+:root{--ios:cubic-bezier(.25,.8,.25,1)}
+/* panels: they are slid by the layout code; while closing they stay on screen OUT of the layout so they can slide away with the composer */
+.emoji-panel.open{animation:none}
+.emoji-panel.closing{position:absolute;left:0;right:0;top:100%;height:calc(min(336px,42vh) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);opacity:1;visibility:visible;pointer-events:none}
+.emoji-panel.closing>*{animation:none}
+/* messages */
+.msg-row.appear{animation:msgIn2 .42s var(--ios)}
+@keyframes msgIn2{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+.msg-bubble-shell{transition:transform .38s var(--ios)}
+.msg-bubble-shell.dragging{transition:none}
+.reply-swipe-icon{transition:opacity .22s ease,transform .32s var(--ios),background .2s ease}
+/* reply / edit bar */
+.reply-preview{transition:opacity .24s ease,transform .3s var(--ios);animation:replyIn2 .3s var(--ios)}
+@keyframes replyIn2{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+/* sheets and menus */
+.sheet{animation:slideUp .42s var(--ios)}
+.sheet-backdrop{animation:fadeIn .3s ease}
+.sheet-backdrop.closing{animation:sheetFadeOut .3s ease forwards}
+.sheet-backdrop.closing>.sheet{animation:sheetSlideOut .32s var(--ios) forwards}
+.ctx-menu{transition:opacity .22s ease,transform .38s var(--ios)}
+.jump-bottom-btn,.mention-btn{transition:opacity .25s ease,transform .4s var(--ios)}
+.mention-panel{transition:opacity .25s ease,transform .38s var(--ios),visibility .38s}
+.app-toast{transition:opacity .3s ease,transform .45s var(--ios)}

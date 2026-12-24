@@ -670,7 +670,7 @@
     if (C().closeEmoji) C().closeEmoji();
     if (!built) build();
     $('fxSplSel').classList.toggle('dim', input.selectionStart === input.selectionEnd);
-    panel.classList.add('open'); btn.classList.add('active'); panelOpen = true;
+    panel.classList.add('open'); btn.classList.add('active'); panelOpen = true; if (window.FRSyncDock) FRSyncDock();
     if (document.activeElement === input) input.blur();
     FRNav.push('fx', hidePanel); panelVis = true;
     setTimeout(() => { if (!panelOpen) return; panelLive = true; demoFires.forEach((e) => e.setOn(e.vis)); }, 280); // the tile effects start after the panel has finished sliding in
@@ -681,7 +681,7 @@
   function hidePanel() {
     panel.classList.remove('open'); btn.classList.remove('active'); panelOpen = false; panel.classList.remove('kb');
     clearInterval(giftTimer); giftTimer = null; panelVis = false; panelLive = false; demoFires.forEach((e) => e.setOn(false)); if (C().expand) C().expand();
-    panel.classList.add('closing'); clearTimeout(panel._ct); panel._ct = setTimeout(() => panel.classList.remove('closing'), 180);
+    panel.classList.add('closing'); clearTimeout(panel._ct); panel._ct = setTimeout(() => panel.classList.remove('closing'), 460); if (window.FRSyncDock) FRSyncDock();
   }
   function closePanel() { if (panelOpen) FRNav.back('fx'); }
   input.addEventListener('focus', () => { if (panelOpen) panel.classList.add('kb'); });
