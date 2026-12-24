@@ -1931,8 +1931,6 @@
   // ========================================================
   function attachGestures(row, shell, swipeIcon, key, data, mine) {
     let startX = 0, startY = 0, dx = 0, dy = 0;
-    let dragging = false;
-    let decided = false;
     let pointerId = null;
     let longPressTimer = null;
     let longPressFired = false;
@@ -1943,7 +1941,7 @@
       pointerId = e.pointerId;
       startX = e.clientX; startY = e.clientY;
       dx = 0; dy = 0;
-      dragging = false; decided = false; longPressFired = false;
+      longPressFired = false;
 
       if (!selectMode) longPressTimer = setTimeout(() => {
         longPressFired = true;
@@ -1958,57 +1956,13 @@
 
     function onPointerMove(e) {
       if (pointerId !== e.pointerId) return;
-      if (selectMode) return;
       dx = e.clientX - startX; dy = e.clientY - startY;
-
-      if (!decided) {
-        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
-          decided = true;
-          if (Math.abs(dx) > Math.abs(dy) * 1.3) {
-            dragging = true;
-            clearTimeout(longPressTimer);
-          } else {
-            dragging = false;
-            clearTimeout(longPressTimer);
-            cleanup();
-            return;
-          }
-        } else return;
-      }
-      if (!dragging) return;
-
-      clearTimeout(longPressTimer);
-      e.preventDefault();
-      let clamped = dx;
-      if (Math.abs(clamped) > SWIPE_MAX_PX) {
-        const over = Math.abs(clamped) - SWIPE_MAX_PX;
-        const damped = SWIPE_MAX_PX + over * 0.25;
-        clamped = clamped < 0 ? -damped : damped;
-      }
-      shell.classList.add('dragging');
-      shell.style.transform = `translateX(${clamped}px)`;
-
-      const progress = Math.min(Math.abs(dx) / SWIPE_TRIGGER_PX, 1);
-      swipeIcon.classList.add('show');
-      swipeIcon.style.opacity = String(progress);
-      swipeIcon.style.transform = `translateY(-50%) scale(${0.35 + progress * 0.65})`;
-      swipeIcon.classList.toggle('ready', progress >= 1);
+      if (Math.abs(dx) > 8 || Math.abs(dy) > 8) clearTimeout(longPressTimer); // moved: no longer a tap/long-press
     }
 
     function onPointerUp(e) {
       clearTimeout(longPressTimer);
-      const triggeredReply = dragging && Math.abs(dx) >= SWIPE_TRIGGER_PX;
-
-      shell.classList.remove('dragging');
-      shell.style.transform = '';
-      swipeIcon.classList.remove('show', 'ready');
-      swipeIcon.style.opacity = '';
-      swipeIcon.style.transform = '';
-
-      if (triggeredReply) {
-        if (navigator.vibrate) navigator.vibrate(18);
-        startReply(key, data);
-      } else if (!dragging && !longPressFired && e && e.type === 'pointerup' && Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+      if (!longPressFired && e && e.type === 'pointerup' && Math.abs(dx) < 10 && Math.abs(dy) < 10) {
         handleTap(e, key);
       }
       cleanup();
@@ -2018,7 +1972,7 @@
       row.removeEventListener('pointermove', onPointerMove);
       row.removeEventListener('pointerup', onPointerUp);
       row.removeEventListener('pointercancel', onPointerUp);
-      pointerId = null; dragging = false; decided = false;
+      pointerId = null;
     }
 
     row.addEventListener('pointerdown', onPointerDown);
