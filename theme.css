@@ -153,29 +153,13 @@ html.cp-editing .settings{-webkit-backdrop-filter:none;backdrop-filter:none;back
 @media (max-width:560px){.app{position:fixed;top:0;left:0;right:0}}
 @media (min-width:561px) and (pointer:coarse){.app{height:var(--app-h,92vh)}}
 .chat-header{flex-shrink:0}
-.composer,.composer.expanded{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
-.composer.expanded .composer-glass{transform:none}
 .composer-glass .composer-input{transition:none}
-.msg-row.appear,.reply-preview,.typing-row.show{animation:frFade .22s ease}
-.reply-preview.closing{transform:none}
+.msg-row.appear{animation:frFade .22s ease}
 .bottom-dock.swap .emoji-panel{display:none}
 @keyframes frFade{from{opacity:0}}
 
-/* ===== v6: real-height motion for panels and the reply bar ===== */
+/* ===== v6: page frame never scrolls; typing indicator opens and closes the same way ===== */
 .app{overflow:hidden;overflow:clip}
-.bottom-dock .emoji-panel{height:0;padding-bottom:0;opacity:1;transform:none;animation:none;visibility:hidden;transition:height .36s cubic-bezier(.4,0,.2,1),padding .36s cubic-bezier(.4,0,.2,1),visibility .36s}
-.bottom-dock .emoji-panel.open{height:calc(min(336px,42vh) + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);visibility:visible}
-.bottom-dock .emoji-panel.closing{position:relative;top:auto;height:0;padding-bottom:0;visibility:visible}
-.bottom-dock.instant .emoji-panel{transition:none}
-.bottom-dock.swap .emoji-panel{display:none}
-.bottom-dock .reply-preview{flex-shrink:0;overflow:hidden;max-height:68px;transform:none;animation:frGrow .36s cubic-bezier(.4,0,.2,1);transition:max-height .36s cubic-bezier(.4,0,.2,1),margin .36s cubic-bezier(.4,0,.2,1),padding .36s cubic-bezier(.4,0,.2,1),border-width .36s,opacity .28s ease}
-.bottom-dock .reply-preview.closing{max-height:0;margin-top:0;margin-bottom:0;padding-top:0;padding-bottom:0;border-width:0;opacity:0;transform:none}
-@keyframes frGrow{from{max-height:0;margin-bottom:0;padding-top:0;padding-bottom:0;border-width:0;opacity:0}}
-
-/* ===== v7: lighter motion; typing indicator opens and closes the same way ===== */
-.bottom-dock .emoji-panel{transition:height .24s cubic-bezier(.4,0,.2,1),padding .24s cubic-bezier(.4,0,.2,1),visibility .24s}
-.bottom-dock.instant .emoji-panel{transition:none}
-.bottom-dock .reply-preview{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(var(--p-37-22-64),.94);animation-duration:.24s;transition-duration:.24s}
-.messages-wrap .typing-row,.messages-wrap .typing-row.show{display:flex;flex-shrink:0;overflow:hidden;animation:none;transition:max-height .28s cubic-bezier(.4,0,.2,1),margin .28s,padding .28s,border-width .28s,opacity .28s}
+.messages-wrap .typing-row,.messages-wrap .typing-row.show{display:flex;flex-shrink:0;overflow:hidden;animation:none}
 .messages-wrap .typing-row{max-height:0;margin-top:0;margin-bottom:0;padding-top:0;padding-bottom:0;border-width:0;opacity:0;visibility:hidden;transition:max-height .28s,margin .28s,padding .28s,border-width .28s,opacity .28s,visibility .28s}
 .messages-wrap .typing-row.show{max-height:52px;margin-top:4px;margin-bottom:4px;padding-top:8px;padding-bottom:8px;border-width:1px;opacity:1;visibility:visible}

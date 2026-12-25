@@ -1073,7 +1073,7 @@
     if (ext) { if (ext.ff) rec.ff = ext.ff; if (ext.gl) rec.gl = true; }
     if (activeReply) rec.replyTo = { key: activeReply.key, sender: activeReply.sender, text: activeReply.text.slice(0, 120) };
     if (activeReply && !editingKey) { // no collapse animation while the message appears
-      replyGap = replyPreview.offsetHeight;
+      replyGap = replyPreview.offsetHeight; noSlideUntil = Date.now() + 150; // the new row provides the motion
       activeReply = null; clearTimeout(prevHideT); replyPreview.classList.remove('closing'); replyPreview.style.display = 'none';
     } else cancelReply();
     outbox.set(k, rec); pendingKeys.add(k);
@@ -1348,7 +1348,7 @@
   // Stay pinned to the newest message when the chat area changes size
   // (keyboard opens, reply bar appears, banner closes) - but only if the
   // reader was already at the bottom.
-  let movingUntil = 0, replyGap = 0;
+  let movingUntil = 0, noSlideUntil = 0, replyGap = 0;
   // A new row opens by growing, so it can never slide under the composer.
   function growIn(row) {
     const from0 = replyGap; replyGap = 0;
@@ -1384,20 +1384,50 @@
   }
   // ONE layout controller for keyboard, panels, reply bar, typing row and new messages.
   // Reader at the bottom: stay there and slide from the old on-screen position. Reader higher up: scrollTop is never touched.
-  // No transforms on the chat or the dock. Sizes change for real and the chat stays pinned frame by frame.
-  // Styles are written only on the four elements that need them (a CSS variable on <html> restyled the whole page each frame).
-  let seenH = -1;
+  // One layout change, then a compositor-only slide (no per-frame relayout, so no lag).
+  // Chat and composer use the same curve and duration; .app is overflow:clip, so the slide cannot shift the page.
+  const composerBar = bottomDock.querySelector('.composer');
+  let seenH = null, seenY = 0;
+  function stopSlide(el, prop) { // cancel a running slide and return where it was, so the next one continues from there
+    if (!el || !el._sa) return 0;
+    const v = getComputedStyle(el)[prop];
+    let y = 0;
+    if (v && v !== 'none') y = prop === 'translate' ? parseFloat(v.split(' ')[1]) || 0 : new DOMMatrixReadOnly(v).m42;
+    el._sa.cancel(); el._sa = null; return y;
+  }
+  function slide(el, prop, from) {
+    if (!el || !el.animate || Math.abs(from) < 2 || Math.abs(from) > window.innerHeight * .8) return;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const at = (y) => (prop === 'translate' ? { translate: '0px ' + y + 'px' } : { transform: 'translateY(' + y + 'px)' });
+    const a = el.animate([at(from), at(0)], { duration: 260, easing: IOS });
+    a.onfinish = () => { if (el._sa === a) el._sa = null; };
+    el._sa = a;
+  }
   function syncDock() {
-    const h = bottomDock.offsetHeight;
-    if (h !== seenH) {
-      seenH = h; movingUntil = Date.now() + 150;
-      messagesWrap.style.paddingBottom = (h + 10) + 'px';
-      jumpBottomBtn.style.bottom = (h + 14) + 'px';
-      mentionBtn.style.bottom = (h + 66) + 'px';
-      const fs = $('fastScroll'); if (fs) fs.style.bottom = (h + 14) + 'px';
+    const h = bottomDock.offsetHeight, y = bottomDock.offsetTop + composerBar.offsetTop;
+    if (h === seenH) {
+      seenY = y;
+      if (pinnedToBottom && smoothRaf === null && !messagesList._sa) messagesWrap.scrollTop = messagesWrap.scrollHeight;
+      return;
     }
+    const dH = seenH === null ? 0 : h - seenH, big = Math.abs(dH) >= 30 && !bootHold && Date.now() >= noSlideUntil;
+    const buttons = [jumpBottomBtn, mentionBtn];
+    const l = stopSlide(messagesList, 'transform'), t = stopSlide(typingRow, 'transform'), d = stopSlide(bottomDock, 'transform');
+    const b = buttons.map((el) => stopSlide(el, 'translate'));
+    const before = messagesWrap.scrollTop;
+    seenH = h; movingUntil = Date.now() + 300;
+    messagesWrap.style.paddingBottom = (h + 10) + 'px';
+    jumpBottomBtn.style.bottom = (h + 14) + 'px';
+    mentionBtn.style.bottom = (h + 66) + 'px';
+    const fs = $('fastScroll'); if (fs) fs.style.bottom = (h + 14) + 'px';
     if (pinnedToBottom && smoothRaf === null) messagesWrap.scrollTop = messagesWrap.scrollHeight;
-    lastTop = messagesWrap.scrollTop;
+    if (big) {
+      const move = messagesWrap.scrollTop - before;
+      slide(messagesList, 'transform', l + move); slide(typingRow, 'transform', t + move);
+      slide(bottomDock, 'transform', d + (seenY - y));
+      buttons.forEach((el, n) => slide(el, 'translate', b[n] + dH));
+    }
+    seenY = y; lastTop = messagesWrap.scrollTop;
   }
   window.FRSyncDock = () => syncDock();
   if (window.ResizeObserver) {
@@ -2246,7 +2276,7 @@
     if (replyPreview.style.display === 'none') return;
     replyPreview.classList.add('closing');
     clearTimeout(prevHideT);
-    prevHideT = setTimeout(() => { if (!activeReply && !editingKey) replyPreview.style.display = 'none'; replyPreview.classList.remove('closing'); syncDock(); }, 360);
+    prevHideT = setTimeout(() => { if (!activeReply && !editingKey) replyPreview.style.display = 'none'; replyPreview.classList.remove('closing'); syncDock(); }, 280);
   }
   function cancelReply() { activeReply = null; if (!editingKey) hideReplyPreview(); }
   ['pointerdown', 'mousedown'].forEach((ev) => replyCancelBtn.addEventListener(ev, (e) => e.preventDefault())); // cancelling keeps the keyboard as it is
@@ -2755,6 +2785,7 @@
     if (!vv || !appEl) return;
     let baseH = Math.max(window.innerHeight, vv.height), baseW = window.innerWidth;
     const sync = () => {
+      noSlideUntil = Date.now() + 150; // the keyboard animates by itself
       if (window.innerWidth !== baseW) { baseW = window.innerWidth; baseH = vv.height; }
       if (vv.height > baseH) baseH = vv.height;
       const was = open; open = vv.height < baseH - 120;
@@ -3704,7 +3735,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.4'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.5'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;
