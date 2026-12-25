@@ -177,3 +177,17 @@ html.cp-editing .settings{-webkit-backdrop-filter:none;backdrop-filter:none;back
 /* ===== v8: same bottom spacing open or closed, so nothing moves again after the keyboard leaves ===== */
 .composer,.composer.expanded,.bottom-dock:has(.fx-panel.open) .composer{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
 .bottom-dock:has(.fx-panel.open) .composer:not(.expanded){padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+
+/* ===== v9: a closing reply bar stops taking space at once, so the chat and arrow glide while it fades ===== */
+.bottom-dock .reply-preview.closing{position:absolute;left:0;right:0;bottom:100%}
+
+/* ===== v10: compact floating window beside the effects button ===== */
+.bottom-dock .fx-panel{left:auto;right:10px;width:min(310px,calc(100% - 56px));border-radius:22px}
+.fx-panel .panel-switch{margin:7px 9px 2px}
+.fx-panel .fx-scroll{padding:5px 9px 10px}
+.fx-panel .fx-hint{display:none}
+.fx-panel .fx-grid{grid-template-columns:repeat(3,1fr);gap:7px}
+.fx-panel .fx-tile{min-height:62px;padding:4px 2px;border-radius:15px;overflow:hidden}
+.fx-panel .fx-tile[data-fx] .fx-stage{padding:10px 0}
+.fx-panel .fx-stage .msg-bubble{min-width:0;padding:5px 11px;font-size:12px}
+.fx-panel .fx-stage .msg-bubble[data-fx="sakura"]{padding-top:28px}

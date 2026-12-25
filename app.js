@@ -1300,7 +1300,7 @@
   }
   function isNearBottom() {
     const threshold = 140;
-    return (pinnedToBottom && Date.now() < movingUntil) || messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < threshold;
+    return maxScroll() - messagesWrap.scrollTop < threshold;
   }
   // Auto-scroll only if the user is already at/near the bottom. Otherwise
   // (they're reading older messages) leave their scroll position alone and
@@ -1350,6 +1350,7 @@
   // reader was already at the bottom.
   let movingUntil = 0, noSlideUntil = 0, replyGap = 0;
   // A new row opens by growing, so it can never slide under the composer.
+  const maxScroll = () => typingRow.offsetTop + typingRow.offsetHeight - messagesWrap.offsetTop + parseFloat(messagesWrap.style.paddingBottom || 0) - messagesWrap.clientHeight;
   function growIn(row) {
     const from0 = replyGap; replyGap = 0;
     if (bootHold || !pinnedToBottom || !row.animate) return;
@@ -1366,7 +1367,7 @@
   const IOS = 'cubic-bezier(.25,.8,.25,1)', FLIP_MS = 420; // the same calm, damped curve for every layout slide
   messagesWrap.addEventListener('scroll', () => {
     if (Date.now() < movingUntil && Date.now() - touchedAt > 300) return; // our own slide, not the reader
-    lastTop = messagesWrap.scrollTop; pinnedToBottom = messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < 24;
+    lastTop = messagesWrap.scrollTop; pinnedToBottom = maxScroll() - messagesWrap.scrollTop < 24;
   }, { passive: true });
   ['touchstart', 'touchmove', 'wheel', 'pointerdown'].forEach((ev) => messagesWrap.addEventListener(ev, () => { touchedAt = Date.now(); if (kbHold) { kbHold = 0; pinnedToBottom = isNearBottom(); } }, { passive: true }));
   // Rows added above the reader (older history, date dividers, grouping) must not move what he is looking at.
@@ -1388,24 +1389,34 @@
   // Chat and composer use the same curve and duration; .app is overflow:clip, so the slide cannot shift the page.
   const composerBar = bottomDock.querySelector('.composer');
   let seenH = null, seenY = 0;
-  function stopSlide(el, prop) { // cancel a running slide and return where it was, so the next one continues from there
-    if (!el || !el._sa) return 0;
-    const v = getComputedStyle(el)[prop];
-    let y = 0;
-    if (v && v !== 'none') y = prop === 'translate' ? parseFloat(v.split(' ')[1]) || 0 : new DOMMatrixReadOnly(v).m42;
-    el._sa.cancel(); el._sa = null; return y;
+  // Critically damped spring, played by the compositor. A new change is ADDED to the running motion (position and speed
+  // carry over), so reply bar + keyboard become one movement instead of restarting.
+  const W = 14, DUR = 560;
+  const at = (s, t) => { const e = Math.exp(-W * t), k = s.v + W * s.x; return { x: (s.x + k * t) * e, v: (s.v - W * k * t) * e }; };
+  function take(el) { // stop the running motion and remember where it was
+    const a = el._sa; if (!a) return { x: 0, v: 0 };
+    const s = at(el._st, (Number(a.currentTime) || 0) / 1000);
+    a.cancel(); el._sa = null; return s;
   }
-  function slide(el, prop, from) {
-    if (!el || !el.animate || Math.abs(from) < 2 || Math.abs(from) > window.innerHeight * .8) return;
-    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const at = (y) => (prop === 'translate' ? { translate: '0px ' + y + 'px' } : { transform: 'translateY(' + y + 'px)' });
-    const a = el.animate([at(from), at(0)], { duration: 340, easing: 'cubic-bezier(.32,.72,0,1)' });
-    a.onfinish = () => { if (el._sa === a) el._sa = null; };
-    el._sa = a;
+  function spring(el, prop, from) {
+    if (!el.animate || (Math.abs(from.x) < .5 && Math.abs(from.v) < 5)) return;
+    const frames = [];
+    for (let i = 0; i <= 34; i++) {
+      const y = i === 34 ? 0 : at(from, i / 34 * DUR / 1000).x;
+      frames.push(prop === 'translate' ? { translate: '0px ' + y + 'px' } : { transform: 'translateY(' + y + 'px)' });
+    }
+    const a = el.animate(frames, { duration: DUR, easing: 'linear' });
+    el._st = from; el._sa = a;
+    a.onfinish = () => {
+      if (el._sa !== a) return;
+      el._sa = null;
+      if (el === messagesList && pinnedToBottom && smoothRaf === null) messagesWrap.scrollTop = messagesWrap.scrollHeight;
+    };
   }
-  // bottom edge of the chat content when the reader is at the bottom (ignores whatever the browser did to scrollTop)
-  const endY = () => messagesList.offsetTop + messagesList.offsetHeight - Math.max(0, typingRow.offsetTop + typingRow.offsetHeight - messagesWrap.offsetTop + (seenH + 10) - messagesWrap.clientHeight);
-  let seenEnd = 0;
+  const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  // bottom edge of the chat content when the reader is at the bottom (from layout only: transforms cannot distort it)
+  const endY = () => messagesList.offsetTop + messagesList.offsetHeight - Math.max(0, maxScroll());
+  let seenEnd = 0, seenBtn = 0;
   function applyDock(h) {
     if (h === seenH) return;
     seenH = h;
@@ -1416,25 +1427,25 @@
   }
   function syncDock() {
     const h = bottomDock.offsetHeight, y = bottomDock.offsetTop + composerBar.offsetTop;
-    const jump = seenH === null ? 0 : seenY - y; // how far the composer just moved (keyboard, panel, reply bar)
     const stick = pinnedToBottom && smoothRaf === null;
-    if ((Math.abs(jump) < 30 && !(jump && bottomDock._sa)) || bootHold || Date.now() < noSlideUntil) { // tiny steps must not cut a running slide
-      applyDock(h);
+    if (h === seenH && y === seenY) { // only the content changed
       if (stick && !messagesList._sa) messagesWrap.scrollTop = messagesWrap.scrollHeight;
-      seenY = y; seenEnd = endY(); lastTop = messagesWrap.scrollTop;
+      seenEnd = endY(); seenBtn = jumpBottomBtn.offsetTop; lastTop = messagesWrap.scrollTop;
       return;
     }
-    const buttons = [jumpBottomBtn, mentionBtn];
-    const l = stopSlide(messagesList, 'transform'), t = stopSlide(typingRow, 'transform'), d = stopSlide(bottomDock, 'transform');
-    const b = buttons.map((el) => stopSlide(el, 'translate'));
-    movingUntil = Date.now() + 300;
+    const first = seenH === null;
+    const els = [messagesList, typingRow, bottomDock, jumpBottomBtn, mentionBtn];
+    const was = els.map(take);
+    movingUntil = Date.now() + DUR + 100;
+    const before = messagesWrap.scrollTop;
     applyDock(h);
     if (stick) messagesWrap.scrollTop = messagesWrap.scrollHeight;
-    const end = endY(), move = stick ? seenEnd - end : 0;
-    slide(messagesList, 'transform', l + move); slide(typingRow, 'transform', t + move);
-    slide(bottomDock, 'transform', d + jump);
-    buttons.forEach((el, n) => slide(el, 'translate', b[n] + jump));
-    seenY = y; seenEnd = end; lastTop = messagesWrap.scrollTop;
+    const end = endY(), btn = jumpBottomBtn.offsetTop;
+    const move = stick ? seenEnd - end : before - messagesWrap.scrollTop; // higher up: only if the browser had to clamp
+    const delta = [move, move, seenY - y, seenBtn - btn, seenBtn - btn];
+    const animate = !first && !bootHold && !calm && Date.now() >= noSlideUntil && Math.max.apply(null, delta.map(Math.abs)) < Math.max(screen.height, 700) * .8; // bigger changes are rotations: no motion
+    if (animate) els.forEach((el, n) => spring(el, n > 2 ? 'translate' : 'transform', { x: was[n].x + delta[n], v: was[n].v }));
+    seenY = y; seenEnd = end; seenBtn = btn; lastTop = messagesWrap.scrollTop;
   }
   window.FRSyncDock = () => syncDock();
   if (window.ResizeObserver) {
@@ -2274,14 +2285,16 @@
     replyPreview.classList.remove('edit-mode');
     replyPreviewWho.textContent = activeReply.sender;
     replyPreviewTxt.textContent = activeReply.text;
-    showReplyPreview();
     messageInput.focus({ preventScroll: true });
+    const reveal = () => { if (activeReply) showReplyPreview(); };
+    if (window.FRKb && matchMedia('(pointer: coarse)').matches && !FRKb.isOpen()) FRKb.whenOpen(reveal); else reveal();
   }
   let prevHideT = null;
   function showReplyPreview() { clearTimeout(prevHideT); replyPreview.classList.remove('closing'); replyPreview.style.display = 'flex'; syncDock(); }
   function hideReplyPreview() {
     if (replyPreview.style.display === 'none') return;
     replyPreview.classList.add('closing');
+    syncDock();
     clearTimeout(prevHideT);
     prevHideT = setTimeout(() => { if (!activeReply && !editingKey) replyPreview.style.display = 'none'; replyPreview.classList.remove('closing'); syncDock(); }, 280);
   }
@@ -2347,6 +2360,7 @@
     }
     let fx = '', ext = null;
     if (window.FRFx) { const o = FRFx.outgoing(text); text = o.text; fx = o.fx; ext = (o.ff || o.gl) ? { ff: o.ff, gl: o.gl } : null; if (fx) FRFx.screen(fx); }
+    if (window.FRFx) FRFx.closePanel();
     queueMessage(text, null, fx, ext); // shows at once as "sending", delivered in order, never twice
   }
   // Tapping the send button must not steal focus from the text box (keeps the keyboard open)
@@ -2490,7 +2504,7 @@
   // ========================================================
   // Emoji picker (composer + reaction "more" entry point)
   // ========================================================
-  let emojiPanelOpen = false;
+  let emojiPanelOpen = false, emojiRest = null, emojiRestT = null;
   let pendingReactionTargetKey = null;
 
   function buildEmojiPanel() {
@@ -2512,11 +2526,15 @@
     if (!cat) return;
     const label = document.createElement('div'); label.className = 'emoji-cat-label'; label.textContent = cat.name;
     emojiGrid.appendChild(label);
-    cat.emojis.forEach(em => {
+    const add = (list) => list.forEach(em => {
       const span = document.createElement('span'); span.textContent = em;
       span.addEventListener('click', () => onEmojiPicked(em));
       emojiGrid.appendChild(span);
     });
+    clearTimeout(emojiRestT);
+    add(cat.emojis.slice(0, 48));
+    emojiRest = () => { emojiRest = null; add(cat.emojis.slice(48)); };
+    if (emojiPanelOpen) emojiRestT = setTimeout(() => emojiRest && emojiRest(), 650);
   }
 
   function selectEmojiCategory(key) {
@@ -2540,7 +2558,7 @@
     autoGrow();
   }
 
-  function openEmojiPanel() { if (window.FRKb && FRKb.isOpen()) { FRKb.whenClosed(openEmojiPanel); return; } if (document.activeElement === messageInput) messageInput.blur(); bottomDock.classList.remove('swap'); if (!emojiPanelOpen && !FRNav.replace('fx', 'emoji', hideEmojiPanel)) FRNav.push('emoji', hideEmojiPanel); if (window.FRFx) FRFx.closePanel(); if (window.FRStickers) FRStickers.panelOpened(!!pendingReactionTargetKey); emojiPanel.classList.remove('closing'); emojiPanel.classList.add('open'); emojiToggleBtn.classList.add('active'); emojiPanelOpen = true; updateComposerExpanded(); syncDock(); }
+  function openEmojiPanel() { if (window.FRKb && FRKb.isOpen()) { FRKb.whenClosed(openEmojiPanel); return; } if (document.activeElement === messageInput) messageInput.blur(); bottomDock.classList.remove('swap'); if (!emojiPanelOpen && !FRNav.replace('fx', 'emoji', hideEmojiPanel)) FRNav.push('emoji', hideEmojiPanel); if (window.FRFx) FRFx.closePanel(); if (window.FRStickers) FRStickers.panelOpened(!!pendingReactionTargetKey); emojiPanel.classList.remove('closing'); emojiPanel.classList.add('open'); emojiToggleBtn.classList.add('active'); emojiPanelOpen = true; clearTimeout(emojiRestT); emojiRestT = setTimeout(() => emojiRest && emojiRest(), 650); updateComposerExpanded(); syncDock(); }
   function closeEmojiPanel() { if (emojiPanelOpen) FRNav.back('emoji'); }
   function hideEmojiPanel() { if (window.FRStickers) FRStickers.panelClosed(); emojiPanel.classList.remove('open'); emojiPanel.classList.add('closing'); clearTimeout(emojiPanel._ct); emojiPanel._ct = setTimeout(() => emojiPanel.classList.remove('closing'), 460); syncDock(); emojiToggleBtn.classList.remove('active'); emojiPanelOpen = false; pendingReactionTargetKey = null; updateComposerExpanded(); }
   emojiToggleBtn.addEventListener('click', () => { if (emojiPanelOpen) closeEmojiPanel(); else openEmojiPanel(); });
@@ -2783,8 +2801,11 @@
       bottomDock.classList.add('swap');
       closeEmojiPanel();
     }
+    let onOpen = null, openT = null;
+    const runOpen = () => { clearTimeout(openT); const f = onOpen; onOpen = null; if (f) f(); };
     window.FRKb = { // opening a panel waits for the keyboard to leave, so both never stack
       isOpen: () => open,
+      whenOpen(fn) { onOpen = fn; clearTimeout(openT); openT = setTimeout(runOpen, 420); },
       whenClosed(fn) { pending = fn; messageInput.blur(); clearTimeout(waitT); waitT = setTimeout(runPending, 500); }
     };
     messageInput.addEventListener('focus', () => { pending = null; clearTimeout(dropT); dropT = setTimeout(dropPanels, coarse ? 450 : 0); });
@@ -2799,7 +2820,7 @@
       if (open) root.setProperty('--app-h', vv.height + 'px'); else root.removeProperty('--app-h');
       appEl.style.top = vv.offsetTop ? vv.offsetTop + 'px' : '';
       if (!open && window.scrollY) window.scrollTo(0, 0);
-      if (open && !was && document.activeElement === messageInput) dropPanels();
+      if (open && !was) { if (document.activeElement === messageInput) dropPanels(); runOpen(); }
       if (coarse && was && !open) { if (document.activeElement === messageInput) messageInput.blur(); runPending(); }
       syncDock(); // same frame as the size change
     };
@@ -3741,7 +3762,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.8'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.10'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;
@@ -3757,6 +3778,10 @@
     brandIntroText.classList.add('connecting', 'anim-in');
     initFirebase();
     buildEmojiPanel();
+    setTimeout(() => { // draw the first emoji once while idle, so the first opening has them cached
+      const g = document.createElement('canvas').getContext('2d'); g.font = '22px sans-serif';
+      EMOJI_CATEGORIES[0].emojis.slice(0, 48).forEach((em) => g.fillText(em, 0, 24));
+    }, 2500);
     updateConnectionUI();
 
     if (!firebaseReady) { // the Firebase scripts could not be loaded (never leave the spinner running forever)

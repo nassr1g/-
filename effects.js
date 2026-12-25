@@ -681,13 +681,13 @@
   function closePanel() { if (panelOpen) FRNav.back('fx'); }
   ['pointerdown', 'mousedown'].forEach((ev) => btn.addEventListener(ev, (e) => e.preventDefault())); // the button keeps the keyboard open
   btn.addEventListener('click', () => { if (panelOpen) closePanel(); else openPanel(); });
-  document.addEventListener('pointerdown', (e) => { if (panelOpen && !e.target.closest('.fx-panel, .composer, #fxChips')) closePanel(); }, true);
+  document.addEventListener('pointerdown', (e) => { if (panelOpen && !e.target.closest('.fx-panel, .composer-glass, #fxChips')) closePanel(); }, true);
 
   panel.classList.remove('emoji-panel'); // drop the keyboard-replacement styles
   ['pointerdown', 'mousedown'].forEach((ev) => panel.addEventListener(ev, (e) => e.preventDefault())); // keeps keyboard + selection
   function fit() { // room between the header and the composer area
     const dock = $('bottomDock'), head = document.querySelector('.chat-header');
-    panel.style.height = Math.max(150, Math.min(330, dock.offsetTop - head.offsetHeight - 16)) + 'px';
+    panel.style.height = Math.max(150, Math.min(292, dock.offsetTop - head.offsetHeight - 16)) + 'px';
   }
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(() => { if (panelOpen) fit(); });
