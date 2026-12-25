@@ -2772,9 +2772,9 @@
     const runPending = () => { clearTimeout(waitT); const f = pending; pending = null; if (!f) return; bottomDock.classList.add('instant'); f(); setTimeout(() => bottomDock.classList.remove('instant'), 100); };
     function dropPanels() { // the keyboard takes the panel's place in a single step
       clearTimeout(dropT);
-      if (!emojiPanelOpen && !bottomDock.querySelector('.fx-panel.open')) return;
+      if (!emojiPanelOpen) return;
       bottomDock.classList.add('swap');
-      closeEmojiPanel(); if (window.FRFx) FRFx.closePanel();
+      closeEmojiPanel();
     }
     window.FRKb = { // opening a panel waits for the keyboard to leave, so both never stack
       isOpen: () => open,
@@ -3735,7 +3735,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.5'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.6'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;

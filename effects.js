@@ -574,14 +574,12 @@
     if (glowOn) add('g', 'نص متوهج', () => { glowOn = false; applyComposer(); });
     chipsEl.classList.toggle('has', !!chipsEl.firstChild);
   }
-  function focusInput() { setTimeout(() => { input.removeAttribute('inputmode'); try { input.focus({ preventScroll: true }); } catch (e) {} }, 80); }
   function pick(k) {
     if (k && k === cur) k = '';
     cur = k; applyComposer();
     if (navigator.vibrate) navigator.vibrate(k ? 14 : 8);
-    if (k) { closePanel(); focusInput(); }
-  }
-  function setSpl(v) { splAll = v; applyComposer(); if (v) { closePanel(); focusInput(); } }
+    }
+  function setSpl(v) { splAll = v; applyComposer(); }
   const fontBtns = {};
   function setVal(nv, fire) {
     const v = input.value, a = input.selectionStart, b = input.selectionEnd, cp = (i) => Array.from(v.slice(0, i)).length, ps = (n) => Array.from(nv).slice(0, n).join('').length;
@@ -593,7 +591,7 @@
     const v = input.value, nv = isEn(fontMode) ? mathify(demath(v), fontMode) : demath(v); if (nv !== v) setVal(nv, true);
   }
   function setMode(m) { const prev = fontMode; fontMode = m; if (FONTS[m]) loadFont(m); reconvert(prev); applyComposer(); }
-  function setFont(m) { setMode(fontMode === m ? '' : m); if (fontMode) { closePanel(); focusInput(); } }
+  function setFont(m) { setMode(fontMode === m ? '' : m); }
   const liveFix = (fire) => { if (!isEn(fontMode)) return; const v = input.value, nv = mathify(demath(v), fontMode); if (nv !== v) setVal(nv, fire); };
   input.addEventListener('input', (e) => { if (!e.isComposing) liveFix(false); updSpell(); });
   input.addEventListener('compositionend', () => liveFix(true));
@@ -601,7 +599,7 @@
   function convertSel(m) {
     const v = input.value, a = input.selectionStart, b = input.selectionEnd; if (a == null || a === b) return false;
     const seg = mathify(v.slice(a, b), m); input.value = v.slice(0, a) + seg + v.slice(b); const p = a + seg.length;
-    closePanel(); input.dispatchEvent(new Event('input')); setTimeout(() => { try { input.focus({ preventScroll: true }); input.setSelectionRange(p, p); } catch (e) {} }, 90); return true;
+    input.setSelectionRange(p, p); input.dispatchEvent(new Event('input')); return true;
   }
   function wrapSel() {
     const v = input.value; let a = input.selectionStart, b = input.selectionEnd;
@@ -610,8 +608,7 @@
     const s = v.slice(a, b); a += s.length - s.trimStart().length; b -= s.length - s.trimEnd().length;
     if (b <= a) return warn();
     input.value = v.slice(0, a) + '||' + v.slice(a, b) + '||' + v.slice(b);
-    const p = b + 4; closePanel(); input.dispatchEvent(new Event('input'));
-    setTimeout(() => { try { input.focus({ preventScroll: true }); input.setSelectionRange(p, p); } catch (e) {} }, 90);
+    const p = b + 4; input.setSelectionRange(p, p); input.dispatchEvent(new Event('input'));
   }
   function outgoing(text) {
     let t = text;
@@ -662,33 +659,41 @@
         row.appendChild(bt); fontBtns[m] = bt;
       });
     });
-    $('fxGlow').addEventListener('click', () => { glowOn = !glowOn; applyComposer(); if (glowOn) { closePanel(); focusInput(); } });
+    $('fxGlow').addEventListener('click', () => { glowOn = !glowOn; applyComposer(); });
     applyComposer();
   }
   function openPanel() {
     if (panelOpen) return;
-    if (window.FRKb && FRKb.isOpen()) { FRKb.whenClosed(openPanel); return; }
-    $('bottomDock').classList.remove('swap');
-    const swapped = FRNav.replace('emoji', 'fx', hidePanel);
-    if (!swapped && C().closeEmoji) C().closeEmoji();
+    if (C().closeEmoji) C().closeEmoji(); // no effect when the emoji panel is closed
     if (!built) build();
     $('fxSplSel').classList.toggle('dim', input.selectionStart === input.selectionEnd);
-    panel.classList.add('open'); btn.classList.add('active'); panelOpen = true; if (window.FRSyncDock) FRSyncDock();
-    if (document.activeElement === input) input.blur();
-    if (!swapped) FRNav.push('fx', hidePanel); panelVis = true;
+    fit(); panel.classList.add('open'); btn.classList.add('active'); panelOpen = true;
+    FRNav.push('fx', hidePanel); panelVis = true;
     setTimeout(() => { if (!panelOpen) return; panelLive = true; demoFires.forEach((e) => e.setOn(e.vis)); }, 280); // the tile effects start after the panel has finished sliding in
     const g = panel.querySelector('.fx-stage .msg-bubble[data-fx="gift"]');
     if (g) giftTimer = setInterval(() => { const o = g.classList.toggle('opened'); if (o) { g.classList.add('revealing'); setTimeout(() => g.classList.remove('revealing'), 700); } }, 2800);
     if (C().expand) C().expand();
   }
   function hidePanel() {
-    panel.classList.remove('open'); btn.classList.remove('active'); panelOpen = false; panel.classList.remove('kb');
+    panel.classList.remove('open'); btn.classList.remove('active'); panelOpen = false;
     clearInterval(giftTimer); giftTimer = null; panelVis = false; panelLive = false; demoFires.forEach((e) => e.setOn(false)); if (C().expand) C().expand();
-    panel.classList.add('closing'); clearTimeout(panel._ct); panel._ct = setTimeout(() => panel.classList.remove('closing'), 460); if (window.FRSyncDock) FRSyncDock();
-  }
+      }
   function closePanel() { if (panelOpen) FRNav.back('fx'); }
+  ['pointerdown', 'mousedown'].forEach((ev) => btn.addEventListener(ev, (e) => e.preventDefault())); // the button keeps the keyboard open
   btn.addEventListener('click', () => { if (panelOpen) closePanel(); else openPanel(); });
-  document.addEventListener('pointerdown', (e) => { if (panelOpen && !e.target.closest('.fx-panel') && !e.target.closest('.composer')) closePanel(); }, true);
+  document.addEventListener('pointerdown', (e) => { if (panelOpen && !e.target.closest('.fx-panel, .composer, #fxChips')) closePanel(); }, true);
+
+  panel.classList.remove('emoji-panel'); // drop the keyboard-replacement styles
+  ['pointerdown', 'mousedown'].forEach((ev) => panel.addEventListener(ev, (e) => e.preventDefault())); // keeps keyboard + selection
+  function fit() { // room between the header and the composer area
+    const dock = $('bottomDock'), head = document.querySelector('.chat-header');
+    panel.style.height = Math.max(150, Math.min(330, dock.offsetTop - head.offsetHeight - 16)) + 'px';
+  }
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(() => { if (panelOpen) fit(); });
+    ro.observe($('bottomDock')); ro.observe(document.querySelector('.app'));
+  }
+  document.addEventListener('selectionchange', () => { if (panelOpen && built) $('fxSplSel').classList.toggle('dim', input.selectionStart === input.selectionEnd); });
 
   (function keepSelection() {
     const wrap = input.parentElement; if (!wrap) return;
