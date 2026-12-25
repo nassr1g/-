@@ -173,3 +173,7 @@ html.cp-editing .settings{-webkit-backdrop-filter:none;backdrop-filter:none;back
 .bottom-dock .fx-panel.open{opacity:1;visibility:visible;pointer-events:auto;transform:none}
 .bottom-dock:has(.fx-panel.open){z-index:9}
 .bottom-dock:has(.fx-panel.open) .composer:not(.expanded){padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+
+/* ===== v8: same bottom spacing open or closed, so nothing moves again after the keyboard leaves ===== */
+.composer,.composer.expanded,.bottom-dock:has(.fx-panel.open) .composer{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+.bottom-dock:has(.fx-panel.open) .composer:not(.expanded){padding-bottom:calc(12px + env(safe-area-inset-bottom))}

@@ -1399,12 +1399,12 @@
     if (!el || !el.animate || Math.abs(from) < 2 || Math.abs(from) > window.innerHeight * .8) return;
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const at = (y) => (prop === 'translate' ? { translate: '0px ' + y + 'px' } : { transform: 'translateY(' + y + 'px)' });
-    const a = el.animate([at(from), at(0)], { duration: 250, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    const a = el.animate([at(from), at(0)], { duration: 340, easing: 'cubic-bezier(.32,.72,0,1)' });
     a.onfinish = () => { if (el._sa === a) el._sa = null; };
     el._sa = a;
   }
   // bottom edge of the chat content when the reader is at the bottom (ignores whatever the browser did to scrollTop)
-  const endY = () => messagesList.offsetTop + messagesList.offsetHeight - Math.max(0, messagesWrap.scrollHeight - messagesWrap.clientHeight);
+  const endY = () => messagesList.offsetTop + messagesList.offsetHeight - Math.max(0, typingRow.offsetTop + typingRow.offsetHeight - messagesWrap.offsetTop + (seenH + 10) - messagesWrap.clientHeight);
   let seenEnd = 0;
   function applyDock(h) {
     if (h === seenH) return;
@@ -1418,10 +1418,10 @@
     const h = bottomDock.offsetHeight, y = bottomDock.offsetTop + composerBar.offsetTop;
     const jump = seenH === null ? 0 : seenY - y; // how far the composer just moved (keyboard, panel, reply bar)
     const stick = pinnedToBottom && smoothRaf === null;
-    if (Math.abs(jump) < 30 || bootHold || Date.now() < noSlideUntil) { // tiny steps must not cut a running slide
+    if ((Math.abs(jump) < 30 && !(jump && bottomDock._sa)) || bootHold || Date.now() < noSlideUntil) { // tiny steps must not cut a running slide
       applyDock(h);
       if (stick && !messagesList._sa) messagesWrap.scrollTop = messagesWrap.scrollHeight;
-      seenY = y; if (!messagesList._sa) seenEnd = endY(); lastTop = messagesWrap.scrollTop;
+      seenY = y; seenEnd = endY(); lastTop = messagesWrap.scrollTop;
       return;
     }
     const buttons = [jumpBottomBtn, mentionBtn];
@@ -3741,7 +3741,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.7'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.8'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;
