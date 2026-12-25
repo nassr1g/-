@@ -1399,35 +1399,42 @@
     if (!el || !el.animate || Math.abs(from) < 2 || Math.abs(from) > window.innerHeight * .8) return;
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const at = (y) => (prop === 'translate' ? { translate: '0px ' + y + 'px' } : { transform: 'translateY(' + y + 'px)' });
-    const a = el.animate([at(from), at(0)], { duration: 260, easing: IOS });
+    const a = el.animate([at(from), at(0)], { duration: 250, easing: 'cubic-bezier(.2,.8,.2,1)' });
     a.onfinish = () => { if (el._sa === a) el._sa = null; };
     el._sa = a;
   }
-  function syncDock() {
-    const h = bottomDock.offsetHeight, y = bottomDock.offsetTop + composerBar.offsetTop;
-    if (h === seenH) {
-      seenY = y;
-      if (pinnedToBottom && smoothRaf === null && !messagesList._sa) messagesWrap.scrollTop = messagesWrap.scrollHeight;
-      return;
-    }
-    const dH = seenH === null ? 0 : h - seenH, big = Math.abs(dH) >= 30 && !bootHold && Date.now() >= noSlideUntil;
-    const buttons = [jumpBottomBtn, mentionBtn];
-    const l = stopSlide(messagesList, 'transform'), t = stopSlide(typingRow, 'transform'), d = stopSlide(bottomDock, 'transform');
-    const b = buttons.map((el) => stopSlide(el, 'translate'));
-    const before = messagesWrap.scrollTop;
-    seenH = h; movingUntil = Date.now() + 300;
+  // bottom edge of the chat content when the reader is at the bottom (ignores whatever the browser did to scrollTop)
+  const endY = () => messagesList.offsetTop + messagesList.offsetHeight - Math.max(0, messagesWrap.scrollHeight - messagesWrap.clientHeight);
+  let seenEnd = 0;
+  function applyDock(h) {
+    if (h === seenH) return;
+    seenH = h;
     messagesWrap.style.paddingBottom = (h + 10) + 'px';
     jumpBottomBtn.style.bottom = (h + 14) + 'px';
     mentionBtn.style.bottom = (h + 66) + 'px';
     const fs = $('fastScroll'); if (fs) fs.style.bottom = (h + 14) + 'px';
-    if (pinnedToBottom && smoothRaf === null) messagesWrap.scrollTop = messagesWrap.scrollHeight;
-    if (big) {
-      const move = messagesWrap.scrollTop - before;
-      slide(messagesList, 'transform', l + move); slide(typingRow, 'transform', t + move);
-      slide(bottomDock, 'transform', d + (seenY - y));
-      buttons.forEach((el, n) => slide(el, 'translate', b[n] + dH));
+  }
+  function syncDock() {
+    const h = bottomDock.offsetHeight, y = bottomDock.offsetTop + composerBar.offsetTop;
+    const jump = seenH === null ? 0 : seenY - y; // how far the composer just moved (keyboard, panel, reply bar)
+    const stick = pinnedToBottom && smoothRaf === null;
+    if (Math.abs(jump) < 30 || bootHold || Date.now() < noSlideUntil) { // tiny steps must not cut a running slide
+      applyDock(h);
+      if (stick && !messagesList._sa) messagesWrap.scrollTop = messagesWrap.scrollHeight;
+      seenY = y; if (!messagesList._sa) seenEnd = endY(); lastTop = messagesWrap.scrollTop;
+      return;
     }
-    seenY = y; lastTop = messagesWrap.scrollTop;
+    const buttons = [jumpBottomBtn, mentionBtn];
+    const l = stopSlide(messagesList, 'transform'), t = stopSlide(typingRow, 'transform'), d = stopSlide(bottomDock, 'transform');
+    const b = buttons.map((el) => stopSlide(el, 'translate'));
+    movingUntil = Date.now() + 300;
+    applyDock(h);
+    if (stick) messagesWrap.scrollTop = messagesWrap.scrollHeight;
+    const end = endY(), move = stick ? seenEnd - end : 0;
+    slide(messagesList, 'transform', l + move); slide(typingRow, 'transform', t + move);
+    slide(bottomDock, 'transform', d + jump);
+    buttons.forEach((el, n) => slide(el, 'translate', b[n] + jump));
+    seenY = y; seenEnd = end; lastTop = messagesWrap.scrollTop;
   }
   window.FRSyncDock = () => syncDock();
   if (window.ResizeObserver) {
@@ -2785,7 +2792,6 @@
     if (!vv || !appEl) return;
     let baseH = Math.max(window.innerHeight, vv.height), baseW = window.innerWidth;
     const sync = () => {
-      noSlideUntil = Date.now() + 150; // the keyboard animates by itself
       if (window.innerWidth !== baseW) { baseW = window.innerWidth; baseH = vv.height; }
       if (vv.height > baseH) baseH = vv.height;
       const was = open; open = vv.height < baseH - 120;
@@ -3735,7 +3741,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.6'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.7'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;
