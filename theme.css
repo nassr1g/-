@@ -171,3 +171,11 @@ html.cp-editing .settings{-webkit-backdrop-filter:none;backdrop-filter:none;back
 .bottom-dock .reply-preview{flex-shrink:0;overflow:hidden;max-height:68px;transform:none;animation:frGrow .36s cubic-bezier(.4,0,.2,1);transition:max-height .36s cubic-bezier(.4,0,.2,1),margin .36s cubic-bezier(.4,0,.2,1),padding .36s cubic-bezier(.4,0,.2,1),border-width .36s,opacity .28s ease}
 .bottom-dock .reply-preview.closing{max-height:0;margin-top:0;margin-bottom:0;padding-top:0;padding-bottom:0;border-width:0;opacity:0;transform:none}
 @keyframes frGrow{from{max-height:0;margin-bottom:0;padding-top:0;padding-bottom:0;border-width:0;opacity:0}}
+
+/* ===== v7: lighter motion; typing indicator opens and closes the same way ===== */
+.bottom-dock .emoji-panel{transition:height .24s cubic-bezier(.4,0,.2,1),padding .24s cubic-bezier(.4,0,.2,1),visibility .24s}
+.bottom-dock.instant .emoji-panel{transition:none}
+.bottom-dock .reply-preview{-webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(var(--p-37-22-64),.94);animation-duration:.24s;transition-duration:.24s}
+.messages-wrap .typing-row,.messages-wrap .typing-row.show{display:flex;flex-shrink:0;overflow:hidden;animation:none;transition:max-height .28s cubic-bezier(.4,0,.2,1),margin .28s,padding .28s,border-width .28s,opacity .28s}
+.messages-wrap .typing-row{max-height:0;margin-top:0;margin-bottom:0;padding-top:0;padding-bottom:0;border-width:0;opacity:0;visibility:hidden;transition:max-height .28s,margin .28s,padding .28s,border-width .28s,opacity .28s,visibility .28s}
+.messages-wrap .typing-row.show{max-height:52px;margin-top:4px;margin-bottom:4px;padding-top:8px;padding-bottom:8px;border-width:1px;opacity:1;visibility:visible}

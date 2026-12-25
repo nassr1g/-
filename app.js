@@ -1072,7 +1072,10 @@
     if (fx) rec.fx = fx;
     if (ext) { if (ext.ff) rec.ff = ext.ff; if (ext.gl) rec.gl = true; }
     if (activeReply) rec.replyTo = { key: activeReply.key, sender: activeReply.sender, text: activeReply.text.slice(0, 120) };
-    cancelReply();
+    if (activeReply && !editingKey) { // no collapse animation while the message appears
+      replyGap = replyPreview.offsetHeight;
+      activeReply = null; clearTimeout(prevHideT); replyPreview.classList.remove('closing'); replyPreview.style.display = 'none';
+    } else cancelReply();
     outbox.set(k, rec); pendingKeys.add(k);
     renderPending(rec);
     scrollToBottom();
@@ -1222,7 +1225,7 @@
   }
 
   // ---------- connection bar ----------
-  let netOffAt = 0, netTimer = null, wasOffline = false, restoredTimer = null, everConnected = false, connectedAt = 0;
+  let busyAt = 0, netOffAt = 0, netTimer = null, wasOffline = false, restoredTimer = null, everConnected = false, connectedAt = 0;
   function setNetBar(state, text) { netBar.dataset.state = state; if (text) netBarText.textContent = text; document.documentElement.style.setProperty('--nb', state ? '36px' : '0px'); }
   function renderNetBar() {
     if (!netBar) return;
@@ -1244,6 +1247,12 @@
       setNetBar('sync', everConnected ? 'جارٍ إعادة الاتصال...' : 'جارٍ الاتصال وتحميل الرسائل الجديدة...');
       netTimer = setTimeout(renderNetBar, Math.max(250, limit - el));
       return;
+    }
+    if (!(n || flushing)) busyAt = 0;
+    else {
+      if (!busyAt) busyAt = Date.now();
+      const wait = 2000 - (Date.now() - busyAt);
+      if (wait > 0 && !netBar.dataset.state) { netTimer = setTimeout(renderNetBar, wait); return; }
     }
     if (n || flushing) { clearTimeout(restoredTimer); setNetBar('sync', n ? 'جارٍ إرسال ' + n + (n === 1 ? ' رسالة' : ' رسائل') + '...' : 'جارٍ المزامنة...'); return; }
     if (!syncLive && everConnected && Date.now() - connectedAt < 10000) { // connected, new messages still arriving
@@ -1291,7 +1300,7 @@
   }
   function isNearBottom() {
     const threshold = 140;
-    return (pinnedToBottom && (!!messagesList._sa || Date.now() < movingUntil)) || messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < threshold;
+    return (pinnedToBottom && Date.now() < movingUntil) || messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < threshold;
   }
   // Auto-scroll only if the user is already at/near the bottom. Otherwise
   // (they're reading older messages) leave their scroll position alone and
@@ -1339,10 +1348,24 @@
   // Stay pinned to the newest message when the chat area changes size
   // (keyboard opens, reply bar appears, banner closes) - but only if the
   // reader was already at the bottom.
+  let movingUntil = 0, replyGap = 0;
+  // A new row opens by growing, so it can never slide under the composer.
+  function growIn(row) {
+    const from0 = replyGap; replyGap = 0;
+    if (bootHold || !pinnedToBottom || !row.animate) return;
+    requestAnimationFrame(() => { // after regrouping, so the measured height is final
+      if (!row.isConnected) return;
+      const h = row.offsetHeight, from = Math.min(from0, h);
+      if (h - from < 2) return;
+      movingUntil = Date.now() + 400; row.style.overflow = 'hidden';
+      const a = row.animate([{ height: from + 'px' }, { height: h + 'px' }], { duration: 240, easing: 'cubic-bezier(.4,0,.2,1)' });
+      a.onfinish = a.oncancel = () => { row.style.overflow = ''; };
+    });
+  }
   let pinnedToBottom = true, kbHold = 0, touchedAt = 0, replyHold = 0, lastTop = 0, dockPrev = null;
   const IOS = 'cubic-bezier(.25,.8,.25,1)', FLIP_MS = 420; // the same calm, damped curve for every layout slide
   messagesWrap.addEventListener('scroll', () => {
-    if ((messagesList._sa || Date.now() < movingUntil) && Date.now() - touchedAt > 300) return; // our own slide, not the reader
+    if (Date.now() < movingUntil && Date.now() - touchedAt > 300) return; // our own slide, not the reader
     lastTop = messagesWrap.scrollTop; pinnedToBottom = messagesWrap.scrollHeight - messagesWrap.scrollTop - messagesWrap.clientHeight < 24;
   }, { passive: true });
   ['touchstart', 'touchmove', 'wheel', 'pointerdown'].forEach((ev) => messagesWrap.addEventListener(ev, () => { touchedAt = Date.now(); if (kbHold) { kbHold = 0; pinnedToBottom = isNearBottom(); } }, { passive: true }));
@@ -1361,43 +1384,19 @@
   }
   // ONE layout controller for keyboard, panels, reply bar, typing row and new messages.
   // Reader at the bottom: stay there and slide from the old on-screen position. Reader higher up: scrollTop is never touched.
-  const SLIDE = { duration: 420, easing: IOS };
-  const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  let seenRow = null, seenY = 0, seenH = 0, movingUntil = 0;
-  const rowY = (r) => r.offsetTop - Math.max(0, messagesWrap.scrollHeight - messagesWrap.clientHeight); // position when at the bottom
-  function lastRow() {
-    for (let el = messagesList.lastElementChild; el; el = el.previousElementSibling) if (el.classList.contains('msg-row') && el.style.maxHeight !== '0px') return el;
-    return null;
-  }
-  function stopSlide(el) { // cancels a running slide and returns where it was, so the next one continues from there
-    if (!el._sa) return 0;
-    const m = getComputedStyle(el).transform, y = m && m !== 'none' ? new DOMMatrixReadOnly(m).m42 : 0;
-    el._sa.cancel(); el._sa = null; return y;
-  }
-  function slide(el, from) {
-    if (calm || !el.animate || Math.abs(from) < 1 || Math.abs(from) > window.innerHeight * .8) return;
-    const a = el.animate([{ transform: 'translateY(' + from + 'px)' }, { transform: 'translateY(0)' }], SLIDE);
-    a.onfinish = () => { if (el._sa === a) el._sa = null; };
-    el._sa = a;
-  }
-  // The dock and the header are never transformed: panels and the reply bar animate their real height (CSS)
-  // and the chat follows frame by frame. Only the message list gets a gentle slide.
-  function syncDock(keyboard) {
-    const left = stopSlide(messagesList), h = bottomDock.offsetHeight;
-    if (h !== seenH) { seenH = h; movingUntil = Date.now() + 150; }
-    document.documentElement.style.setProperty('--dock-h', h + 'px');
-    let move = 0;
-    if (pinnedToBottom && smoothRaf === null) {
-      if (seenRow && seenRow.isConnected) move = seenY - rowY(seenRow);
-      messagesWrap.scrollTop = messagesWrap.scrollHeight;
+  // No transforms on the chat or the dock. Sizes change for real and the chat stays pinned frame by frame.
+  // Styles are written only on the four elements that need them (a CSS variable on <html> restyled the whole page each frame).
+  let seenH = -1;
+  function syncDock() {
+    const h = bottomDock.offsetHeight;
+    if (h !== seenH) {
+      seenH = h; movingUntil = Date.now() + 150;
+      messagesWrap.style.paddingBottom = (h + 10) + 'px';
+      jumpBottomBtn.style.bottom = (h + 14) + 'px';
+      mentionBtn.style.bottom = (h + 66) + 'px';
+      const fs = $('fastScroll'); if (fs) fs.style.bottom = (h + 14) + 'px';
     }
-    const row = lastRow();
-    if (!bootHold) {
-      if (keyboard === true && move) slide(messagesList, Math.sign(move) * 14);       // keyboard: a soft settle only
-      else if (row !== seenRow && move > 0 && move < 220) slide(messagesList, left + move); // new message
-      else if (left) slide(messagesList, left);
-    }
-    seenRow = row; seenY = row ? rowY(row) : 0;
+    if (pinnedToBottom && smoothRaf === null) messagesWrap.scrollTop = messagesWrap.scrollHeight;
     lastTop = messagesWrap.scrollTop;
   }
   window.FRSyncDock = () => syncDock();
@@ -1534,6 +1533,7 @@
     allMessagesByKey.set(key, { data, el: row, pending: !!data.pending });
     welcomeCard.style.display = 'none';
     scheduleRegroup();
+    if (isNew && !prepend) { growIn(row); setTimeout(() => row.classList.remove('appear'), 400); }
     if (!data.pending && (!scanOldest || cmpTK(Number(data.timestamp) || 0, key, scanOldest.ts, scanOldest.k) < 0)) scanOldest = { ts: Number(data.timestamp) || 0, k: key };
 
     if (!isDeleted) updateReactionsUI(key, reactMap(data.react)); // also sets the reaction baseline so the very first reaction animates
@@ -2764,7 +2764,7 @@
       if (!open && window.scrollY) window.scrollTo(0, 0);
       if (open && !was && document.activeElement === messageInput) dropPanels();
       if (coarse && was && !open) { if (document.activeElement === messageInput) messageInput.blur(); runPending(); }
-      syncDock(was !== open); // same frame as the size change
+      syncDock(); // same frame as the size change
     };
     appEl.addEventListener('scroll', () => { appEl.scrollTop = 0; appEl.scrollLeft = 0; }); // the page frame never scrolls (header stays whole)
     vv.addEventListener('resize', sync);
@@ -3704,7 +3704,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.3'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.4'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;
