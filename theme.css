@@ -191,3 +191,10 @@ html.cp-editing .settings{-webkit-backdrop-filter:none;backdrop-filter:none;back
 .fx-panel .fx-tile[data-fx] .fx-stage{padding:10px 0}
 .fx-panel .fx-stage .msg-bubble{min-width:0;padding:5px 11px;font-size:12px}
 .fx-panel .fx-stage .msg-bubble[data-fx="sakura"]{padding-top:28px}
+
+/* ===== v11: the composer's height never changes when a panel opens (no per-frame relayout) + close button ===== */
+.composer,.composer.expanded{transition:padding-left .3s cubic-bezier(.22,.8,.24,1),padding-right .3s cubic-bezier(.22,.8,.24,1)}
+.bottom-dock.panel-open .composer,.bottom-dock.panel-open .composer.expanded{padding-bottom:12px}
+.fx-panel .panel-switch{margin-left:44px}
+.fx-panel .fx-x{position:absolute;top:8px;left:8px;z-index:3;width:30px;height:30px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text-1);background:rgba(255,255,255,.1);border:.5px solid rgba(255,255,255,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+.fx-panel .fx-x:active{transform:scale(.88)}

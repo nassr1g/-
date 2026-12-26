@@ -1407,6 +1407,7 @@
     }
     const a = el.animate(frames, { duration: DUR, easing: 'linear' });
     el._st = from; el._sa = a;
+    a.pause(); requestAnimationFrame(() => requestAnimationFrame(() => { if (el._sa === a) a.play(); }));
     a.onfinish = () => {
       if (el._sa !== a) return;
       el._sa = null;
@@ -1434,6 +1435,11 @@
       return;
     }
     const first = seenH === null;
+    if (!first && Math.abs(h - seenH) < 4 && Math.abs(y - seenY) < 4) {
+      applyDock(h);
+      if (stick && !messagesList._sa) messagesWrap.scrollTop = messagesWrap.scrollHeight;
+      seenY = y; seenEnd = endY(); seenBtn = jumpBottomBtn.offsetTop; return;
+    }
     const els = [messagesList, typingRow, bottomDock, jumpBottomBtn, mentionBtn];
     const was = els.map(take);
     movingUntil = Date.now() + DUR + 100;
@@ -3762,7 +3768,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.10'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-25.11'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;

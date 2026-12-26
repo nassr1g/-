@@ -637,6 +637,7 @@
       + '<div class="fx-tip">اختصار سريع: اكتب النص بين خطين عموديين مثل <code>||سر||</code> وسيُخفى فور إرساله.</div>'
       + '<h4 class="set-sub" style="margin:16px 2px 8px">الخطوط</h4><div class="fx-fonts" id="fxFonts"></div><div class="fx-tip">الخطوط الإنجليزية: حدّد جزءًا من النص لتحويله فورًا، أو اختر الخط لتحويل الرسالة كاملة عند الإرسال. الخطوط العربية تُطبَّق على الرسالة كاملة.</div>'
       + '<button class="notif-toggle" id="fxGlow" style="margin-top:12px"><span class="opt-txt"><b>توهج وتلوين النص</b><small>يتلوّن النص ويتوهج مثل اسم الموقع في الأعلى</small></span><span class="switch"></span></button></div></div>';
+    const x = mk('button', 'fx-x'); x.type = 'button'; x.innerHTML = X.replace(/12/g, '15'); x.setAttribute('aria-label', 'إغلاق'); x.addEventListener('click', closePanel); panel.appendChild(x);
     const grid = $('fxGrid');
     Object.keys(T).forEach((k) => {
       const tl = mk('div', 'fx-tile'); tl.dataset.fx = k;
