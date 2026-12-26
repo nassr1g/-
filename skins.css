@@ -1,0 +1,72 @@
+/* skins.css — each style only defines its materials; one shared map applies them to every surface.
+   Colours come from the active colour theme through --h-* variables. */
+.sk-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.sk-card{display:flex;flex-direction:column;align-items:center;gap:7px;padding:7px 6px 9px;border-radius:18px;font-family:inherit;color:var(--text-1);cursor:pointer;background:rgba(127,127,127,.1);border:1.5px solid rgba(127,127,127,.3)}
+.sk-card.active{border-color:var(--neon-cyan);box-shadow:0 0 14px rgba(var(--nc),.35)}
+.sk-prev{display:flex;flex-direction:column;justify-content:center;gap:6px;width:100%;height:86px;padding:8px;border-radius:12px;overflow:hidden;background:var(--bg,var(--h-0f0818))}
+.sk-prev i{height:17px;width:68%;border-radius:var(--r,10px);background:var(--sf,var(--h-30194f));box-shadow:var(--sh,none);border:var(--bd,0)}
+.sk-card[data-p="default"]{--bg:var(--h-0f0818);--sf:var(--h-30194f);--ac:var(--h-7b4fc9);--sh:none;--bd:0 solid transparent;--r:10px}
+.sk-prev i:nth-child(2){align-self:flex-end;background:var(--ac,var(--h-7b4fc9))}.sk-prev i:nth-child(3){width:100%}
+
+[data-skin="wood"],.sk-card[data-p="wood"]{--wd:color-mix(in srgb,var(--h-5b3a99) 34%,#6b4020);--r:9px;--bd:1px solid rgba(30,14,4,.75);
+ --bg:var(--tx-wood),linear-gradient(90deg,rgba(0,0,0,.3),transparent 30%,rgba(255,220,170,.07) 55%,rgba(0,0,0,.35)),color-mix(in srgb,var(--wd) 42%,#160b04);
+ --sf:var(--tx-wood),linear-gradient(180deg,rgba(255,225,180,.16),rgba(0,0,0,.18)),var(--wd);
+ --ac:var(--tx-wood),linear-gradient(180deg,rgba(255,235,200,.28),rgba(0,0,0,.12)),color-mix(in srgb,var(--h-8a4fc0) 46%,#a8692f);
+ --sh:inset 0 1.5px 0 rgba(255,226,180,.45),inset 0 -3px 0 rgba(30,12,2,.55),inset 1px 0 0 rgba(255,226,180,.18),0 5px 9px rgba(0,0,0,.45)}
+[data-skin="glass"],.sk-card[data-p="glass"]{--r:24px;--bd:1px solid rgba(255,255,255,.42);
+ --bg:radial-gradient(80% 45% at 15% 12%,color-mix(in srgb,var(--h-cf9cf5) 40%,transparent),transparent),radial-gradient(70% 45% at 90% 80%,color-mix(in srgb,var(--neon-cyan) 26%,transparent),transparent),linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,0) 40%,rgba(255,255,255,.05));
+ --sf:linear-gradient(135deg,rgba(255,255,255,.26),rgba(255,255,255,.07) 38%,rgba(255,255,255,.03) 62%,rgba(255,255,255,.15));
+ --ac:linear-gradient(135deg,rgba(255,255,255,.42),rgba(255,255,255,0) 45%),color-mix(in srgb,var(--h-8a4fc0) 52%,transparent);
+ --sh:inset 1.5px 1.5px 1px rgba(255,255,255,.55),inset -1.5px -1.5px 1px rgba(255,255,255,.18),inset 0 0 14px rgba(255,255,255,.1),0 10px 26px rgba(0,0,0,.3)}
+[data-skin="wool"],.sk-card[data-p="wool"]{--r:22px;--bd:0 solid transparent;
+ --bg:var(--tx-wool),color-mix(in srgb,var(--h-9b59b6) 9%,#e6dccb);
+ --sf:var(--tx-wool),radial-gradient(120% 130% at 50% 0,#fffdf7,transparent 75%),color-mix(in srgb,var(--h-9b59b6) 7%,#f1e8d8);
+ --ac:var(--tx-wool),linear-gradient(180deg,rgba(255,255,255,.12),rgba(0,0,0,.1)),color-mix(in srgb,var(--h-7b4fc9) 88%,#3a2a50);
+ --sh:inset 0 3px 5px rgba(255,255,255,.75),inset 0 -5px 8px rgba(95,70,40,.24),0 0 3px 1px rgba(255,250,238,.75),0 6px 11px rgba(80,58,32,.33)}
+[data-skin="paper"],.sk-card[data-p="paper"]{--r:4px;--bd:1px solid rgba(110,85,50,.2);
+ --bg:var(--tx-paper),color-mix(in srgb,var(--h-9b59b6) 10%,#d9cfbb);
+ --sf:var(--tx-paper),linear-gradient(315deg,#d8ccb2 0 9px,rgba(0,0,0,.12) 9px 10px,transparent 11px),#fbf6e9;
+ --ac:var(--tx-paper),linear-gradient(315deg,rgba(255,255,255,.55) 0 9px,rgba(0,0,0,.14) 9px 10px,transparent 11px),color-mix(in srgb,var(--h-9b59b6) 28%,#fbf4e4);
+ --sh:0 1px 1px rgba(70,50,20,.3),2px 3px 0 -1px #efe7d4,3px 4px 3px rgba(70,50,20,.22)}
+
+/* light materials need dark ink (beats custom-theme inline colours too) */
+html[data-skin="wool"],html[data-skin="paper"]{color-scheme:light;--text-1:#2a211b!important;--text-2:#4f4238!important;--text-3:#76675a!important;--accent-light:color-mix(in srgb,var(--h-5b3a99) 80%,#000)!important;--neon-cyan:color-mix(in srgb,var(--h-7b4fc9) 75%,#000)!important;--neon-pink:#a02c6a!important}
+
+/* shared map */
+html[data-skin] body{background:var(--bg)}
+html[data-skin][data-skin] .app{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}
+html[data-skin][data-skin] :is(.chat-header,.netbar,.select-bar,.srch-bar,.set-head,.sheet,.stk-sheet,.ctx-list,.ctx-reactions,.settings,.auth-card,.cm,.pcard,.mention-panel,.app-toast,.notif-banner,.reply-preview,.fx-panel,.emoji-panel.open,.emoji-panel.closing,.srch-res){background:var(--sf);border:var(--bd);box-shadow:var(--sh);-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--text-1)}
+html[data-skin][data-skin] :is(.settings,.srch-res){background:var(--bg),var(--h-0f0818);border:0;box-shadow:none}
+html[data-skin][data-skin] :is(.sheet,.stk-sheet,.ctx-list,.mention-panel,.srch-bar,.select-bar){background:var(--sf),var(--h-1d1230)}
+html[data-skin][data-skin] :is(.pill,.set-row,.set-me,.sec-box,.sess,.notif-toggle,.notif-opt,.theme-card,.sheet-btn,.fx-tile,.fx-font,.fx-card,.quick-opt,.chipbtn,.stk-act,.reaction-chip,.date-sep span,.system-msg,.typing-row,.float-date,.icon-btn,.select-btn,.settings-fab,.jump-bottom-btn,.mention-btn,.panel-switch,.abtn.ghost,.fx-x,.notif-status){background:var(--sf);border:var(--bd);box-shadow:var(--sh);color:var(--text-1)}
+html[data-skin][data-skin] :is(.send-btn,.abtn.primary,.notif-enable-btn,.panel-switch .ps-ink,.auth-tabs .ink,.notif-toggle.on .switch){background:var(--ac);box-shadow:var(--sh);color:#fff}
+html[data-skin][data-skin] .panel-switch button.active{color:#fff}
+html[data-skin="paper"][data-skin] :is(.send-btn,.abtn.primary,.notif-enable-btn,.panel-switch button.active){color:#2a211b}
+html[data-skin][data-skin] .composer-glass:not([data-fx]){background:var(--sf);border:var(--bd);box-shadow:var(--sh);border-radius:calc(var(--r) + 6px);-webkit-backdrop-filter:none;backdrop-filter:none}
+html[data-skin][data-skin] .composer-glass:not([data-fx])::before,html[data-skin][data-skin] .composer-glass::after{display:none}
+html[data-skin][data-skin] .composer-input{color:var(--text-1);caret-color:var(--neon-cyan)}
+html[data-skin][data-skin] .composer-input::placeholder{color:var(--text-3)}
+html[data-skin][data-skin] :is(input:not([type=range]),textarea:not(.composer-input),.srch-field){background:rgba(127,110,90,.14);border:var(--bd);box-shadow:inset 0 2px 5px rgba(0,0,0,.25);color:var(--text-1)}
+html[data-skin][data-skin] .msg-bubble:not(.fx):not(.sticker-bubble){border-radius:var(--r);border:var(--bd);box-shadow:var(--sh)}
+html[data-skin][data-skin] .msg-row.theirs .msg-bubble:not(.fx):not(.sticker-bubble){background:var(--sf);color:var(--text-1);border-bottom-right-radius:4px}
+html[data-skin][data-skin] .msg-row.mine .msg-bubble:not(.fx):not(.sticker-bubble){background:var(--ac);color:#fff;border-bottom-left-radius:4px}
+html[data-skin="paper"][data-skin] .msg-row.mine .msg-bubble:not(.fx):not(.sticker-bubble){color:#2a211b}
+html[data-skin="paper"] .msg-row.mine :is(.tick,.lnk,.reply-quote .txt){color:#4f4238}
+html[data-skin="wool"] .msg-row.theirs .reply-quote .txt,html[data-skin="paper"] .reply-quote .txt{color:var(--text-2)}
+html[data-skin="wool"] .msg-row.mine .reply-quote .who{color:#fff}
+
+/* signature details */
+html[data-skin="wood"] .chat-header::before,html[data-skin="wood"] .chat-header::after{content:'';position:absolute;top:7px;width:7px;height:7px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe9ad,#8a6420 60%,#3b2806);box-shadow:0 1px 2px #000}
+html[data-skin="wood"] .chat-header::before{left:6px}html[data-skin="wood"] .chat-header::after{right:6px}
+html[data-skin="wood"] :is(.msg-text,.pill,.set-row,.brand-intro-text){text-shadow:0 1px 2px rgba(25,10,0,.7)}
+html[data-skin="wool"][data-skin] :is(.msg-row .msg-bubble:not(.fx):not(.sticker-bubble),.send-btn,.abtn.primary){outline:1.5px dashed rgba(255,255,255,.55);outline-offset:-5px}
+html[data-skin="wool"][data-skin] .msg-row.theirs .msg-bubble:not(.fx):not(.sticker-bubble){outline-color:rgba(130,100,70,.34)}
+html[data-skin="wool"] .chat-header{border-radius:0 0 24px 24px}
+html[data-skin="paper"] .chat-header{box-shadow:0 2px 0 #efe7d4,0 4px 0 -1px #e4dac4,0 6px 9px rgba(70,50,20,.25)!important}
+html[data-skin="paper"] .date-sep span{transform:rotate(-1.5deg)}
+html[data-skin="glass"][data-skin] :is(.chat-header,.composer-glass:not([data-fx]),.sheet,.fx-panel,.reply-preview){-webkit-backdrop-filter:blur(10px) saturate(190%);backdrop-filter:blur(10px) saturate(190%)}
+html[data-skin="glass"] .chat-header{margin:6px 8px 0;border-radius:24px}
+html[data-skin="glass"][data-skin] :is(.settings,.sheet,.ctx-list){background:var(--sf),color-mix(in srgb,var(--h-160d24) 90%,transparent)}
+html[data-skin="paper"][data-skin] :is(.send-btn,.abtn.primary,.notif-enable-btn,.panel-switch button.active){color:#2a211b!important}
+html[data-skin][data-skin] .auth-overlay{background:var(--bg),var(--h-0f0818);-webkit-backdrop-filter:none;backdrop-filter:none}
+html[data-skin][data-skin] .auth-overlay:has(.auth-pane.active[data-pane="loading"]) .auth-card{background:none;border-color:transparent;box-shadow:none}
