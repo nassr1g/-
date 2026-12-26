@@ -1417,7 +1417,7 @@
   const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   // bottom edge of the chat content when the reader is at the bottom (from layout only: transforms cannot distort it)
   const endY = () => messagesList.offsetTop + messagesList.offsetHeight - Math.max(0, maxScroll());
-  let seenEnd = 0, seenBtn = 0;
+  let seenEnd = 0, seenBtn = 0, seenApp = 0;
   function applyDock(h) {
     if (h === seenH) return;
     seenH = h;
@@ -1435,6 +1435,8 @@
       return;
     }
     const first = seenH === null;
+    const appH = bottomDock.parentElement.clientHeight, keyboardUp = appH < seenApp - 120;
+    seenApp = appH;
     if (!first && Math.abs(h - seenH) < 4 && Math.abs(y - seenY) < 4) {
       applyDock(h);
       if (stick && !messagesList._sa) messagesWrap.scrollTop = messagesWrap.scrollHeight;
@@ -1449,7 +1451,7 @@
     const end = endY(), btn = jumpBottomBtn.offsetTop;
     const move = stick ? seenEnd - end : before - messagesWrap.scrollTop; // higher up: only if the browser had to clamp
     const delta = [move, move, seenY - y, seenBtn - btn, seenBtn - btn];
-    const animate = !first && !bootHold && !calm && Date.now() >= noSlideUntil && Math.max.apply(null, delta.map(Math.abs)) < Math.max(screen.height, 700) * .8; // bigger changes are rotations: no motion
+    const animate = !keyboardUp && !first && !bootHold && !calm && Date.now() >= noSlideUntil && Math.max.apply(null, delta.map(Math.abs)) < Math.max(screen.height, 700) * .8; // bigger changes are rotations: no motion
     if (animate) els.forEach((el, n) => spring(el, n > 2 ? 'translate' : 'transform', { x: was[n].x + delta[n], v: was[n].v }));
     seenY = y; seenEnd = end; seenBtn = btn; lastTop = messagesWrap.scrollTop;
   }
@@ -1878,7 +1880,7 @@
         const e2 = allMessagesByKey.get(key), nb = e2 && e2.el.querySelector('.msg-bubble');
         if (nb) { nb.style.opacity = '0'; nb.style.transition = 'opacity .45s ease'; requestAnimationFrame(() => requestAnimationFrame(() => { nb.style.opacity = ''; setTimeout(() => { nb.style.transition = ''; }, 500); })); }
       });
-      else quickSwap(bubble, mutDel, doneDel);
+      else if (!(window.FRSkins && FRSkins.vanish(row, () => { mutDel(); doneDel(); }))) quickSwap(bubble, mutDel, doneDel);
       return;
     }
 
@@ -2937,7 +2939,7 @@
   function dropMessageLocally(key, fancy) {
     const entry = allMessagesByKey.get(key);
     if (!entry) return;
-    if (fancy) { if (entry.data.fx && !entry.data.deleted && window.FRFx) FRFx.vanish(entry.el, entry.data.fx, () => vanishRow(entry.el)); else dustVanish(entry.el, () => vanishRow(entry.el)); } else vanishRow(entry.el);
+    if (fancy) { if (entry.data.fx && !entry.data.deleted && window.FRFx) FRFx.vanish(entry.el, entry.data.fx, () => vanishRow(entry.el)); else if (!(window.FRSkins && FRSkins.vanish(entry.el, () => vanishRow(entry.el)))) dustVanish(entry.el, () => vanishRow(entry.el)); } else vanishRow(entry.el);
     allMessagesByKey.delete(key);
   }
 
@@ -3768,7 +3770,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-26.1'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-26.2'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;
