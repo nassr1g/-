@@ -33,10 +33,10 @@
   function parse(v) {
     const p = String(v || '').split('|'), r = (p[0] || '').split(',');
     if (r.length !== 10 || !r.every((x) => /^[0-9a-f]{8}$/i.test(x))) return null;
-    return { roles: r.map(parseHex), sat: clamp(parseInt(p[1], 10) || 100, 0, 150), dust: p[2] === '1', site: cleanSite(p[3]) };
+    return { roles: r.map(parseHex), sat: clamp(parseInt(p[1], 10) || 100, 0, 150), dust: p[2] === '1', site: cleanSite(p[3]), skin: /^(default|wood|glass|wool|paper)$/.test(p[4]) ? p[4] : '' };
   }
   const cleanSite = (x) => String(x || '').replace(/[<>|]/g, '').trim().slice(0, 24);
-  const str = (P) => P.roles.map(hex8).join(',') + '|' + P.sat + '|' + (P.dust ? 1 : 0) + '|' + cleanSite(P.site);
+  const str = (P) => P.roles.map(hex8).join(',') + '|' + P.sat + '|' + (P.dust ? 1 : 0) + '|' + cleanSite(P.site) + '|' + (P.skin || '');
 
   function derive(P) {
     const k = P.sat / 100;
@@ -58,10 +58,11 @@
     const d = derive(P); el = el || root;
     Object.keys(d.vars).forEach((n) => el.style.setProperty(n, d.vars[n]));
     if (el !== root) DER.forEach((x) => el.style.setProperty(x[0], x[1]));
+    if (live && G.FRSkins) { if (P.skin) G.FRSkins.use(P.skin, !API.previewing); G.FRSkins.theme(P); }
     if (live) { if (G.FRThemeHost && G.FRThemeHost.site) G.FRThemeHost.site(P.site); G.FRCustomAur = d.aur; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = d.aur.b; }
     return d;
   }
-  function clear(el) { el = el || root; ORIG.forEach((o) => el.style.removeProperty(o[0])); EXTRA.forEach((n) => el.style.removeProperty(n)); G.FRCustomAur = null; }
+  function clear(el) { el = el || root; ORIG.forEach((o) => el.style.removeProperty(o[0])); EXTRA.forEach((n) => el.style.removeProperty(n)); G.FRCustomAur = null; if (el === root && G.FRSkins) G.FRSkins.theme(null); }
   function boot() {
     try { const t = localStorage.getItem('fr_theme'), v = localStorage.getItem('fr_theme_v'), P = t && t.indexOf('c_') === 0 && parse(v); if (P) { root.dataset.theme = 'custom'; apply(P, root, true); } } catch (e) {}
   }
@@ -115,13 +116,13 @@
   }
 
   // ---------- shared theme card inside a message ----------
-  let bar = null, prevKey = null;
+  let bar = null, prevSkin = null;
   function endPreview(restore) {
     if (bar) { bar.remove(); bar = null; }
-    if (API.previewing) { API.previewing = false; if (restore) H().apply(H().current(), true, true); }
+    if (API.previewing) { API.previewing = false; if (restore) { if (G.FRSkins && prevSkin) G.FRSkins.use(prevSkin, false); H().apply(H().current(), true, true); } }
   }
   function showPreview(s) {
-    if (!API.previewing) { API.previewing = true; }
+    if (!API.previewing) { API.previewing = true; prevSkin = G.FRSkins && G.FRSkins.current(); }
     apply(s.P, root, true); root.dataset.theme = 'custom';
     if (bar) bar.remove();
     bar = mk('div', 'thm-bar'); bar.appendChild(mk('span', '', 'معاينة الثيم: ' + s.name));
@@ -136,7 +137,8 @@
   }
   API.renderCard = function (el, text) {
     el.textContent = ''; const s = parseShare(text); if (!s) { el.textContent = text; return; }
-    const c = mk('div', 'thm-card'); c.appendChild(mk('div', 'thm-t', 'ثيم مشارك')); c.appendChild(mk('div', 'thm-n', s.name));
+    const c = mk('div', 'thm-card'); c.dataset.p = s.P.skin || 'default';
+    c.appendChild(mk('div', 'thm-t', 'ثيم مشارك' + (s.P.skin && G.FRSkins ? ' • ' + G.FRSkins.names[s.P.skin] : ''))); c.appendChild(mk('div', 'thm-n', s.name));
     const sw = mk('div', 'thm-sw'); [1, 2, 3, 4, 5, 6, 7].forEach((i) => { const d = mk('i'); d.style.background = hex6(s.P.roles[i]); sw.appendChild(d); }); c.appendChild(sw); if (s.P.site) c.appendChild(mk('div', 'thm-t', 'اسم الموقع: ' + s.P.site));
     const row = mk('div', 'thm-row'), v = mk('button', 'thm-btn', 'عرض الثيم'), a = mk('button', 'thm-btn pri', 'تطبيق الثيم');
     [v, a].forEach((b) => { b.type = 'button'; b.addEventListener('click', (e) => e.stopPropagation()); });
@@ -173,9 +175,9 @@
     const wheel = $('cpWheel'), thumb = $('cpThumb'), WS = 160, prevEl = $('cpPrev');
     const roles = $('cpRoles'), dots = [];
     ROLES.forEach((l, i) => { const b = mk('button', 'cp-role'); b.type = 'button'; const d = mk('i'); dots.push(d); b.appendChild(d); b.appendChild(mk('span', '', l)); b.onclick = () => select(i); roles.appendChild(b); });
-    Object.keys(PRE).forEach((k) => { const b = mk('button', 'chipbtn', PRE[k].n); b.type = 'button'; b.onclick = () => { const P = fromPreset(k); D.roles = P.roles; D.sat = 100; D.dust = P.dust; select(sel); commit(); }; $('cpStart').appendChild(b); });
+    Object.keys(PRE).forEach((k) => { const b = mk('button', 'chipbtn', PRE[k].n); b.type = 'button'; b.onclick = () => { const P = (G.FRSkins && G.FRSkins.seed(PRE[k].c[2])) || fromPreset(k); D.roles = P.roles; D.sat = 100; D.dust = P.dust; select(sel); commit(); }; $('cpStart').appendChild(b); });
     SWATCH.forEach((x) => { const b = mk('button', 'cp-s'); b.type = 'button'; b.style.background = '#' + x; b.onclick = () => { const c = parseHex(x), a = D.roles[sel][3]; D.roles[sel] = [c[0], c[1], c[2], a]; loadHsv(); commit(); }; $('cpSw').appendChild(b); });
-    const cur = () => ({ roles: D.roles, sat: D.sat, dust: D.dust, site: D.site });
+    const cur = () => ({ roles: D.roles, sat: D.sat, dust: D.dust, site: D.site, skin: G.FRSkins ? G.FRSkins.current() : '' });
     function loadHsv() { const c = D.roles[sel], q = rgb2hsv(c[0], c[1], c[2]); hsv = [q[1] > 0.002 && q[2] > 0.002 ? q[0] : hsv[0], q[1], q[2]]; }
     function setFromHsv() { const c = hsv2rgb(hsv[0], hsv[1], hsv[2]); D.roles[sel] = [c[0], c[1], c[2], D.roles[sel][3]]; }
     function syncPicker() {
@@ -228,9 +230,14 @@
       const t = id && H().customs()[id], P = t && parse(t.v);
       let B;
       if (P) { B = P; editId = id; $('cpName').value = t.name; }
-      else { const c = H().current(), ct = H().customs()[c], base = ct && parse(ct.v); B = base || fromPreset(PRE[c] ? c : 'default'); editId = null; $('cpName').value = ''; }
+      else { const c = H().current(), ct = H().customs()[c], base = ct && parse(ct.v); B = base || (G.FRSkins && G.FRSkins.seed()) || fromPreset(PRE[c] ? c : 'default'); editId = null; $('cpName').value = ''; }
       D = { roles: B.roles.map((c) => c.slice()), sat: B.sat, dust: B.dust, site: B.site || '' };
       $('cpSite').value = D.site;
+      // show only the controls that do something in the active style, named for its material
+      const sk = G.FRSkins ? G.FRSkins.current() : 'default', mat = { wool: 'الصوف', wood: 'الخشب', paper: 'الورق' }[sk];
+      const names = mat ? ['لون الأرضية', 'لون ' + mat, 'رسائلك وأزرارك', 'أسماء المرسلين', 'لون النص', 'لون الروابط', 'لون الإشارات'] : ROLES;
+      Array.from(roles.children).forEach((b, i) => { b.style.display = i < names.length ? '' : 'none'; if (i < names.length) b.lastChild.textContent = names[i]; });
+      ['cpA', 'cpAv', 'cpDust', 'cpWarn'].forEach((id) => { const n = $(id), t = id === 'cpA' ? [n, n.previousElementSibling] : [n]; t.forEach((x) => x.classList.toggle('mat-off', !!mat)); });
       root.classList.add('cp-editing'); G.FRAuroraSlow = true;   // lighter page while editing: no blur layer, slow background
       saved = false; API.editing = true; sel = 0; loadHsv(); select(0); prevApply(); box.parentNode.scrollTop = 0;
     });
