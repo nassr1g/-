@@ -9,7 +9,9 @@
   function apply(k) {
     cur = NAMES[k] ? k : 'default';
     if (cur === 'default') delete root.dataset.skin; else root.dataset.skin = cur;
-    window.FRAuroraSlow = cur !== 'default'; // the background is covered
+    const mat = cur === 'wool' || cur === 'wood' || cur === 'paper';
+    if (mat) root.dataset.mat = '1'; else delete root.dataset.mat;
+    window.FRAuroraSlow = mat; // the background is covered
     document.querySelectorAll('.sk-card').forEach((b) => b.classList.toggle('active', b.dataset.p === cur));
   }
   apply(cur);
