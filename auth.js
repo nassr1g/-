@@ -238,6 +238,20 @@ window.FRNav = (() => {
     }
     clearInterval(verifyTimer); user = u;
     if (!u) {
+      if (!signedOut()) { // "no user" without a sign-out: never wipe a saved session on the first such answer
+        let keep = false;
+        try {
+          const a = await ST.getMeta('auth');
+          if (a && a.refreshToken && !sessionStorage.getItem('fr_auth_retry')) {
+            let status = 0;
+            try { status = (await tmo(fetch('https://securetoken.googleapis.com/v1/token?key=' + encodeURIComponent(a.apiKey), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(a.refreshToken) }), 12000)).status; } catch (e) {}
+            keep = status !== 400; // 400 = the server really rejects it
+            if (keep) sessionStorage.setItem('fr_auth_retry', '1');
+          }
+        } catch (e) {}
+        if (started) return;
+        if (keep) { location.reload(); return; }
+      }
       try { await ST.wipe(); } catch (e) {} // nobody is signed in: no private data may stay on the device
       show('login');
       const n = sessionStorage.getItem('fr_note');
@@ -323,6 +337,7 @@ window.FRNav = (() => {
   function finishReady(isNew) {
     if (started) return;
     started = true; profile.uid = user.uid;
+    try { if (!user._stub) sessionStorage.removeItem('fr_auth_retry'); } catch (e) {}
     overlay.classList.add('hide'); setTimeout(() => { overlay.style.display = 'none'; }, 520);
     saveSession();
     (async () => {
@@ -382,7 +397,7 @@ window.FRNav = (() => {
     const pane = overlay.querySelector('.auth-pane.active');
     if (pane && !pane.querySelector('.g-redir')) {
       const b = el('button', 'alink g-redir', 'المتابعة في صفحة Google بدل النافذة');
-      b.onclick = () => { const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); auth.signInWithRedirect(p); };
+      b.onclick = () => { const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); try { localStorage.removeItem('fr_signedout'); } catch (e) {} auth.signInWithRedirect(p); };
       pane.querySelector('[data-msg]').before(b);
     }
   }

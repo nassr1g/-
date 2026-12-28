@@ -15,6 +15,65 @@
     document.querySelectorAll('.sk-card').forEach((b) => b.classList.toggle('active', b.dataset.p === cur));
   }
   apply(cur);
+  function choose(k) { // a tap on a style card: the style plus its own default colour
+    if (!NAMES[k] || k === cur) return;
+    try { localStorage.setItem(KEY, k); } catch (e) {}
+    apply(k);
+    const c = document.querySelector('[data-theme-pick="' + COLOR[k] + '"]'); if (c) c.click();
+  }
+  // ---------- colours: every material piece is re-tinted from the active theme ----------
+  const ACC = { default: '7b4fc9', galaxy: '1f63d6', brown: '935b33', green: '1f8a52', pink: 'cc437f', orange: 'dc741a', night: '4d2196' };
+  const NAT = { wool: ['e9d9b8', 'f1e8d5', '211a14'], wood: ['5c3a1f', '6b4123', 'fff0d2'], paper: ['dccba6', 'fbf5e4', '33281d'] };
+  const hx = (h) => [0, 2, 4].map((i) => parseInt(h.substr(i, 2), 16));
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v * t + b[i] * (1 - t)));
+  const css = (c) => 'rgb(' + c.join(',') + ')';
+  let custom = null, lastKey = '', job = 0;
+  const isMat = () => !!NAT[cur];
+  function palette(accentHex) { // bg, surface, accent, names, text, links, mentions
+    const n = NAT[cur], light = cur !== 'wood';
+    let acc = hx(accentHex || ACC[root.dataset.theme || 'default'] || ACC.default);
+    const bg = mix(acc, hx(n[0]), .09), name = light ? mix(acc, [0, 0, 0], .7) : hx('ffd896');
+    if (cur === 'wood') acc = root.dataset.theme === 'brown' ? hx('a86c34') : mix(acc, hx('7a4a26'), .55);
+    if (cur === 'paper') acc = mix(acc, hx('fbf5e4'), .24);
+    return [bg, hx(n[1]), acc, name, hx(n[2]), hx(light ? '1d4a8a' : 'ffe3ab'), hx(light ? '8f2456' : 'ffb8d0')];
+  }
+  function roles(P) { // the user's own colours, with the editor's saturation
+    const k = (P.sat || 100) / 100;
+    return P.roles.slice(0, 7).map((c) => { const g = (c[0] + c[1] + c[2]) / 3; return [0, 1, 2].map((i) => Math.max(0, Math.min(255, Math.round(g + (c[i] - g) * k)))); });
+  }
+  const pics = {};
+  const load = (n) => pics[n] || (pics[n] = new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => { delete pics[n]; rej(new Error(n)); }; i.src = 'skins/' + n + '.png'; }));
+  function tint(img, col, base) { // keeps the shading, replaces the colour
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data, up = Math.max(.25, 255 / base - 1);
+    for (let i = 0; i < p.length; i += 4) {
+      const r = (p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11) / base;
+      for (let k = 0; k < 3; k++) p[i + k] = r <= 1 ? col[k] * r : col[k] + (255 - col[k]) * Math.min(1, (r - 1) / up);
+    }
+    x.putImageData(d, 0, 0); return c;
+  }
+  const VARS = ['--mat-bg', '--mat-name', '--mat-ink', '--mat-ink2', '--mat-ink3', '--mat-link', '--mat-pink', '--mat-mine-ink', '--img', '--ai'];
+  async function paint() {
+    if (!isMat()) { lastKey = ''; job++; VARS.forEach((v) => root.style.removeProperty(v)); return; }
+    const c = custom ? roles(custom) : palette(), [bg, surf, acc, name, ink, link, pink] = c, key = cur + c.join(';');
+    if (key === lastKey) return;
+    lastKey = key; const mine = ++job;
+    const lum = acc[0] * .3 + acc[1] * .59 + acc[2] * .11;
+    [bg, name, ink, mix(ink, surf, .82), mix(ink, surf, .64), link, pink].forEach((v, i) => root.style.setProperty(VARS[i], css(v)));
+    root.style.setProperty('--mat-mine-ink', lum > 150 ? '#211a14' : '#ffffff');
+    try {
+      const base = { wool: 228, wood: 74, paper: 240 }[cur], img = await load(cur + '-base'), a = tint(img, surf, base);
+      let b;
+      if (cur === 'wool') { b = tint(img, surf, base); b.getContext('2d').drawImage(tint(await load('wool-core'), acc, 180), 0, 0); }
+      else b = tint(img, acc, base);
+      if (mine !== job) return;
+      root.style.setProperty('--img', 'url(' + a.toDataURL() + ')'); root.style.setProperty('--ai', 'url(' + b.toDataURL() + ')');
+    } catch (e) { lastKey = ''; }
+  }
+  try { const t = localStorage.getItem('fr_theme'); if (t && t.indexOf('c_') === 0 && window.FRTheme) custom = FRTheme.parse(localStorage.getItem('fr_theme_v')); } catch (e) {}
+  new MutationObserver(() => { if (root.dataset.theme !== 'custom') custom = null; paint(); }).observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-skin'] });
+  paint();
   // ---------- delete motion: wood snaps, paper tears, wool bursts, glass dissolves ----------
   const rnd = (a, b) => a + Math.random() * (b - a);
   const poly = (p) => 'polygon(' + p.map((q) => q[0].toFixed(1) + 'px ' + q[1].toFixed(1) + 'px').join(',') + ')';
@@ -78,6 +137,15 @@
     }
   };
   window.FRSkins = {
+    names: NAMES,
+    current: () => cur,
+    use(k, persist) { if (!NAMES[k] || k === cur) return; apply(k); if (persist) { try { localStorage.setItem(KEY, k); } catch (e) {} } },
+    theme(P) { custom = P && P.roles ? P : null; paint(); },
+    seed(accentHex) { // editor starting colours for the active material
+      if (!isMat()) return null;
+      const c = palette(accentHex);
+      return { roles: c.concat([c[0], c[0], c[0]]).map((v) => v.concat([1])), sat: 100, dust: false, site: '' };
+    },
     // returns false for the default style, so the original effect runs
     vanish(row, done) {
       const b = row.querySelector('.msg-bubble'), f = BREAK[cur];
@@ -93,13 +161,7 @@
     const box = document.createElement('div');
     box.innerHTML = '<h4 class="set-sub">نمط الواجهة</h4><div class="sk-grid">' + Object.keys(NAMES).map((k) => '<button type="button" class="sk-card" data-p="' + k + '"><span class="sk-prev"><i></i><i></i><i></i></span><b>' + NAMES[k] + '</b></button>').join('') + '</div><h4 class="set-sub">اللون</h4>';
     page.insertBefore(box, page.firstChild);
-    box.addEventListener('click', (e) => {
-      const card = e.target.closest('.sk-card'); if (!card || card.dataset.p === cur) return;
-      const k = card.dataset.p;
-      try { localStorage.setItem(KEY, k); } catch (er) {}
-      apply(k);
-      const c = document.querySelector('[data-theme-pick="' + COLOR[k] + '"]'); if (c) c.click(); // the style's own colour; changeable afterwards
-    });
+    box.addEventListener('click', (e) => { const card = e.target.closest('.sk-card'); if (card) choose(card.dataset.p); });
     apply(cur);
   });
 })();

@@ -3770,7 +3770,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-26.4'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-26.6'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;
@@ -3799,9 +3799,9 @@
     }
     FRAuth.start({
       db,
-      onReady: (p, isNew) => { myUid = p.uid; myName = p.displayName; myJoined = Number(p.hf) || 0; syncTheme(p, false); bootChat(isNew); },
+      onReady: (p, isNew) => { myUid = p.uid; myName = p.displayName; myJoined = Number(p.hf) || 0; try { syncTheme(p, false); } catch (e) { console.error('theme', e); } bootChat(isNew); },
       onProfile: (p) => {
-        myName = p.displayName; syncTheme(p, true);
+        myName = p.displayName; try { syncTheme(p, true); } catch (e) { console.error('theme', e); }
         if (pushToken && db) db.ref('chat/push/' + pushToken).update({ name: myName }).catch(() => {});
         if (usersRef && isConnected && document.visibilityState === 'visible') announcePresence();
       },

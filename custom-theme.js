@@ -58,11 +58,11 @@
     const d = derive(P); el = el || root;
     Object.keys(d.vars).forEach((n) => el.style.setProperty(n, d.vars[n]));
     if (el !== root) DER.forEach((x) => el.style.setProperty(x[0], x[1]));
-    if (live && G.FRSkins) { if (P.skin) G.FRSkins.use(P.skin, !API.previewing); G.FRSkins.theme(P); }
+    if (live && G.FRSkins && G.FRSkins.theme) { if (P.skin) G.FRSkins.use(P.skin, !API.previewing); G.FRSkins.theme(P); }
     if (live) { if (G.FRThemeHost && G.FRThemeHost.site) G.FRThemeHost.site(P.site); G.FRCustomAur = d.aur; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = d.aur.b; }
     return d;
   }
-  function clear(el) { el = el || root; ORIG.forEach((o) => el.style.removeProperty(o[0])); EXTRA.forEach((n) => el.style.removeProperty(n)); G.FRCustomAur = null; if (el === root && G.FRSkins) G.FRSkins.theme(null); }
+  function clear(el) { el = el || root; ORIG.forEach((o) => el.style.removeProperty(o[0])); EXTRA.forEach((n) => el.style.removeProperty(n)); G.FRCustomAur = null; if (el === root && G.FRSkins && G.FRSkins.theme) G.FRSkins.theme(null); }
   function boot() {
     try { const t = localStorage.getItem('fr_theme'), v = localStorage.getItem('fr_theme_v'), P = t && t.indexOf('c_') === 0 && parse(v); if (P) { root.dataset.theme = 'custom'; apply(P, root, true); } } catch (e) {}
   }
