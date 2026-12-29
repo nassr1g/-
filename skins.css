@@ -87,13 +87,6 @@ html[data-skin="wool"][data-mat] .msg-row.mine .tick,html[data-skin="wool"][data
 html[data-mat] .cp-prev{--text-1:var(--mat-ink)!important;--text-2:var(--mat-ink2)!important;--text-3:var(--mat-ink3)!important;--accent-light:var(--mat-name)!important;--neon-cyan:var(--mat-link)!important}
 html[data-mat][data-mat] .msg-row.mine .msg-bubble:not(.fx):not(.sticker-bubble),html[data-mat][data-mat] :is(.send-btn,.abtn.primary,.notif-enable-btn){color:var(--mat-mine-ink)!important}
 html[data-mat] .mat-off{display:none!important}
-/* wool: letters and icons are pressed INTO the felt (dark upper wall, lit lower lip, soft hollow around) */
-html[data-skin="wool"][data-mat]{--dent:0 -1px 1px rgba(78,52,20,.62),0 2px 1px rgba(255,253,244,1),0 0 3px rgba(115,84,44,.55),0 0 10px rgba(140,108,66,.5);--dent-mine:0 -1px 1px rgba(0,8,30,.75),0 2px 1px rgba(255,255,255,.4),0 0 4px rgba(0,10,40,.62),0 0 11px rgba(0,10,40,.42)}
-html[data-skin="wool"][data-mat] :is(.brand-intro-text,.welcome-mark,.brand-mark,.pill,.set-head h3,.set-row b,.set-sub,.afield>span,.sheet h4,.sheet b,.sheet small,.ctx-item span,.chipbtn,.sk-card b,.theme-card b,.opt-txt b,.opt-txt small,.date-sep span,.reaction-chip,.abtn>span,.auth-tabs button,.panel-switch button,.composer-input,.netbar span),
-html[data-skin="wool"][data-mat] .msg-row.theirs :is(.msg-text,.msg-meta,.msg-sender,.reply-quote .who,.reply-quote .txt){text-shadow:var(--dent)!important}
-html[data-skin="wool"][data-mat] .composer-input::placeholder{text-shadow:var(--dent)}
-html[data-skin="wool"][data-mat] .msg-row.mine :is(.msg-text,.msg-meta,.reply-quote .who,.reply-quote .txt),html[data-skin="wool"][data-mat] :is(.abtn.primary>span,.panel-switch button.active,.auth-tabs button.active){text-shadow:var(--dent-mine)!important}
-html[data-skin="wool"][data-mat] :is(.icon-btn,.pill-btn,.ctx-item,.settings-fab,.select-btn,.jump-bottom-btn) svg{filter:drop-shadow(0 -1px 0 rgba(78,52,20,.65)) drop-shadow(0 1.5px 0 #fffaf0) drop-shadow(0 0 3px rgba(115,84,44,.55))}
 /* shared theme card wears the style it was shared with */
 .thm-card[data-p]:not([data-p="default"]){padding:11px 12px;border-radius:16px;white-space:normal}
 .thm-card[data-p="wool"]{background:url(skins/bg-wool.jpg) 0 0/220px,#f1e3c6;background-blend-mode:multiply;color:#211a14;text-shadow:0 -1px 1px rgba(78,52,20,.5),0 2px 1px #fffaf0;box-shadow:inset 0 4px 9px rgba(110,80,40,.35),0 2px 0 rgba(255,250,240,.8)}
@@ -104,3 +97,15 @@ html[data-skin="wool"][data-mat] :is(.icon-btn,.pill-btn,.ctx-item,.settings-fab
 .thm-card[data-p="wool"] .thm-btn.pri{background:#1f63d6;color:#fff}
 .thm-card[data-p="wood"] .thm-btn{border:0;background:#6b4123;color:#fff0d2;border-radius:8px;box-shadow:inset 0 1px 0 rgba(255,220,160,.5),0 3px 0 #2a1406}
 .thm-card[data-p="paper"] .thm-btn{border:1px solid rgba(100,75,40,.3);background:#fffaf0;color:#33281d;border-radius:3px;box-shadow:2px 3px 0 -1px #e3d6b8}
+/* v7 wool: only soft blurred shadows, never an offset copy of the letter: a hollow the text sinks into */
+html[data-skin="wool"][data-mat]{--dent:0 -.5px 1.5px rgba(72,46,16,.7),0 0 6px rgba(128,98,58,.6)}
+html[data-skin="wool"][data-mat] *:not(.fx,.fx *){text-shadow:var(--dent)!important}
+html[data-skin="wool"][data-mat] :is(.msg-row.mine .msg-bubble,.abtn.primary,.send-btn,.thm-btn.pri,.panel-switch button.active,.auth-tabs button.active){--dent:0 -.5px 1.5px rgba(0,10,40,.8),0 0 6px rgba(0,14,55,.65)}
+html[data-skin="wool"][data-mat] :is(.icon-btn,.pill-btn,.ctx-item,.settings-fab,.select-btn,.jump-bottom-btn) svg{filter:drop-shadow(0 0 1px rgba(72,46,16,.75)) drop-shadow(0 0 4px rgba(128,98,58,.6))}
+/* v7 wool: room between the fur buttons */
+html[data-skin="wool"][data-mat] .composer-glass{gap:13px;padding:9px 10px}
+html[data-skin="wool"][data-mat] .composer:not(.expanded){padding-left:40px;padding-right:40px}
+html[data-skin="wool"][data-mat] .composer-input::placeholder{white-space:nowrap;overflow:hidden}
+html[data-skin="wool"][data-mat] .composer-glass :is(.icon-btn,.send-btn){width:38px;height:38px;border-image-width:18px;border-image-outset:4px}
+html[data-skin="wool"][data-mat] .header-meta{gap:15px}
+html[data-skin="wool"][data-mat] .header-meta .pill{border-image-outset:4px}

@@ -120,16 +120,29 @@
         anim(el, [{ transform: 'none', opacity: 1 }, { transform: 'translate(' + s * 3 + 'px,0) rotate(' + s * 5 + 'deg)', offset: .22 }, { transform: 'translate(' + s * 20 + 'px,4px) rotate(' + s * 15 + 'deg)', offset: .46, opacity: 1 }, { transform: 'translate(' + s * 8 + 'px,60px) rotate(' + s * 5 + 'deg) skewX(' + s * 7 + 'deg)', offset: .72, opacity: .9 }, { transform: 'translate(' + s * 38 + 'px,130px) rotate(' + s * 28 + 'deg)', opacity: 0 }], { duration: 1050, easing: 'ease-in-out' });
       });
     },
-    wool(st, b, row) {
-      const { w, h } = st, el = copy(st, b, 'none');
-      anim(el, [{ transform: 'none', opacity: 1 }, { transform: 'scale(.94,.9)', offset: .3 }, { transform: 'scale(1.16,1.22)', opacity: 1, offset: .75 }, { transform: 'scale(1.3,1.36)', opacity: 0 }], { duration: 240 });
-      const tint = row.classList.contains('mine') ? getComputedStyle(document.documentElement).getPropertyValue('--h-7b4fc9').trim() : '#f3ead7';
-      const n = Math.round(Math.min(30, 14 + w / 14));
-      for (let i = 0; i < n; i++) {
-        const x = rnd(0, w), y = rnd(0, h), s = rnd(18, 42), dx = (x - w / 2) * rnd(.6, 1.3) + rnd(-30, 30), dy = (y - h / 2) * 1.4 + rnd(-60, 20);
-        const t = div('left:' + (x - s / 2) + 'px;top:' + (y - s / 2) + 'px;width:' + s + 'px;height:' + s + 'px;opacity:0;filter:drop-shadow(0 2px 2px rgba(60,40,15,.45))', st.box);
-        div('inset:0;background:' + (i % 4 ? tint : '#fff8ea') + ';-webkit-mask:url(skins/tuft.png) center/contain no-repeat;mask:url(skins/tuft.png) center/contain no-repeat', t);
-        anim(t, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, offset: .08 }, { opacity: 1, transform: 'translate(' + dx + 'px,' + dy + 'px) rotate(' + rnd(-120, 120) + 'deg) scale(1.1)', offset: .48 }, { opacity: 0, transform: 'translate(' + (dx + rnd(-18, 18)) + 'px,' + (dy + rnd(45, 95)) + 'px) rotate(' + rnd(-220, 220) + 'deg) scale(.7)' }], { duration: rnd(850, 1150), delay: 130, easing: 'cubic-bezier(.2,.6,.5,1)' });
+    wool(st, b, row) { // no swelling: it rips apart, fibres stretch between the halves and snap
+      const { w, h } = st, x = w * rnd(.44, .56), line = crack(x, h, 5, 6), gap = 52;
+      const tint = row.classList.contains('mine') ? getComputedStyle(document.documentElement).getPropertyValue('--h-7b4fc9').trim() : '#f1e7d2';
+      const tuft = (css, parent, col) => { const t = div(css, parent); div('inset:0;background:' + col + ';-webkit-mask:url(skins/tuft.png) center/contain no-repeat;mask:url(skins/tuft.png) center/contain no-repeat', t); return t; };
+      [[edge(-14, h), line], [line, edge(w + 14, h)]].forEach((pair, i) => {
+        const s = i ? 1 : -1, el = copy(st, b, between(pair[0], pair[1]));
+        for (let y = 0; y <= h; y += 4) { // ragged fur left on the torn side
+          const d = rnd(11, 23);
+          tuft('left:' + (x + rnd(-6, 6) - d / 2) + 'px;top:' + (y - d / 2) + 'px;width:' + d + 'px;height:' + d + 'px', el, y % 3 ? tint : '#fff8ea');
+        }
+        anim(el, [{ transform: 'none', opacity: 1 }, { transform: 'translateX(' + s * 4 + 'px) rotate(' + s * 1 + 'deg)', offset: .14 }, { transform: 'translateX(' + s * gap / 2 + 'px) rotate(' + s * 5 + 'deg)', offset: .46, opacity: 1 }, { transform: 'translate(' + s * (gap / 2 + 9) + 'px,8px) rotate(' + s * 8 + 'deg)', offset: .62, opacity: 1 }, { transform: 'translate(' + s * 44 + 'px,110px) rotate(' + s * 24 + 'deg)', opacity: 0 }], { duration: 1150, easing: 'ease-in-out' });
+      });
+      for (let i = 0; i < Math.max(12, h / 3.4); i++) { // threads: stretch, then break
+        const y = rnd(2, h - 2), len = gap + rnd(6, 22), bend = rnd(-9, 9);
+        const th = div('left:' + (x - len / 2) + 'px;top:' + (y - 6) + 'px;width:' + len + 'px;height:12px;opacity:0;filter:drop-shadow(0 1px 1px rgba(60,40,15,.35))', st.box), col = i % 3 ? tint : '#fff6e4';
+        const wave = (o, wd) => '<path d="M0 6 C' + rnd(12, 30) + ' ' + rnd(-3, 4) + ' ' + rnd(30, 48) + ' ' + rnd(9, 15) + ' 52 ' + rnd(3, 9) + ' S' + rnd(70, 88) + ' ' + rnd(-2, 14) + ' 100 6" fill="none" stroke="' + col + '" stroke-width="' + wd + '" opacity="' + o + '" stroke-linecap="round" vector-effect="non-scaling-stroke"/>';
+        th.innerHTML = '<svg viewBox="0 0 100 12" preserveAspectRatio="none" width="100%" height="100%" style="overflow:visible">' + wave(.95, rnd(1, 2)) + wave(.55, .8) + '</svg>';
+        const snap = rnd(.34, .52);
+        anim(th, [{ opacity: 0, transform: 'scaleX(.08)' }, { opacity: 1, transform: 'scaleX(.2) rotate(' + bend * .3 + 'deg)', offset: .14 }, { opacity: .95, transform: 'scaleX(1) scaleY(.55) rotate(' + bend + 'deg)', offset: snap }, { opacity: 0, transform: 'translateY(' + rnd(6, 16) + 'px) scaleX(.55) rotate(' + bend * 3 + 'deg)', offset: snap + .16 }, { opacity: 0, transform: 'scaleX(.4)' }], { duration: 1150, easing: 'ease-in-out' });
+      }
+      for (let i = 0; i < 9; i++) { // a little loose fluff falls from the rip
+        const d = rnd(8, 16), t = tuft('left:' + (x - d / 2) + 'px;top:' + (rnd(0, h) - d / 2) + 'px;width:' + d + 'px;height:' + d + 'px;opacity:0', st.box, i % 3 ? tint : '#fff8ea');
+        anim(t, [{ opacity: 0, transform: 'none' }, { opacity: 1, offset: .12 }, { opacity: 0, transform: 'translate(' + rnd(-26, 26) + 'px,' + rnd(45, 100) + 'px) rotate(' + rnd(-160, 160) + 'deg)' }], { duration: rnd(800, 1050), delay: rnd(260, 420) });
       }
     },
     glass(st, b) {
