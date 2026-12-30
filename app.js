@@ -1392,7 +1392,7 @@
   // Critically damped spring, played by the compositor. A new change is ADDED to the running motion (position and speed
   // carry over), so reply bar + keyboard become one movement instead of restarting.
   const W = 14, DUR = 560;
-  const at = (s, t) => { const e = Math.exp(-W * t), k = s.v + W * s.x; return { x: (s.x + k * t) * e, v: (s.v - W * k * t) * e }; };
+  const at = (s, t) => { const w = s.w || W, e = Math.exp(-w * t), k = s.v + w * s.x; return { x: (s.x + k * t) * e, v: (s.v - w * k * t) * e, w }; };
   function take(el) { // stop the running motion and remember where it was
     const a = el._sa; if (!a) return { x: 0, v: 0 };
     const s = at(el._st, (Number(a.currentTime) || 0) / 1000);
@@ -1407,6 +1407,7 @@
     }
     const a = el.animate(frames, { duration: DUR, easing: 'linear' });
     el._st = from; el._sa = a;
+    if (from.w > W) return; // keyboard: start this very frame
     a.pause(); requestAnimationFrame(() => requestAnimationFrame(() => { if (el._sa === a) a.play(); }));
     a.onfinish = () => {
       if (el._sa !== a) return;
@@ -1451,8 +1452,9 @@
     const end = endY(), btn = jumpBottomBtn.offsetTop;
     const move = stick ? seenEnd - end : before - messagesWrap.scrollTop; // higher up: only if the browser had to clamp
     const delta = [move, move, seenY - y, seenBtn - btn, seenBtn - btn];
-    const animate = !keyboardUp && !first && !bootHold && !calm && Date.now() >= noSlideUntil && Math.max.apply(null, delta.map(Math.abs)) < Math.max(screen.height, 700) * .8; // bigger changes are rotations: no motion
-    if (animate) els.forEach((el, n) => spring(el, n > 2 ? 'translate' : 'transform', { x: was[n].x + delta[n], v: was[n].v }));
+    const animate = !first && !bootHold && !calm && Date.now() >= noSlideUntil && Math.max.apply(null, delta.map(Math.abs)) < Math.max(screen.height, 700) * .8; // bigger changes are rotations: no motion
+    // keyboard opening: the send bar sticks to it at once; only the messages glide up (faster)
+    if (animate) els.forEach((el, n) => { if (keyboardUp && n > 1) return; spring(el, n > 2 ? 'translate' : 'transform', { x: was[n].x + delta[n], v: was[n].v, w: keyboardUp ? 20 : W }); });
     seenY = y; seenEnd = end; seenBtn = btn; lastTop = messagesWrap.scrollTop;
   }
   window.FRSyncDock = () => syncDock();
@@ -3770,7 +3772,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-26.7'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-26.8'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;

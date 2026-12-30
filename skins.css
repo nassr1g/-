@@ -99,7 +99,8 @@ html[data-mat] .mat-off{display:none!important}
 .thm-card[data-p="paper"] .thm-btn{border:1px solid rgba(100,75,40,.3);background:#fffaf0;color:#33281d;border-radius:3px;box-shadow:2px 3px 0 -1px #e3d6b8}
 /* v7 wool: only soft blurred shadows, never an offset copy of the letter: a hollow the text sinks into */
 html[data-skin="wool"][data-mat]{--dent:0 -.5px 1.5px rgba(72,46,16,.7),0 0 6px rgba(128,98,58,.6)}
-html[data-skin="wool"][data-mat] *:not(.fx,.fx *){text-shadow:var(--dent)!important}
+html[data-skin="wool"][data-mat] body,html[data-skin="wool"][data-mat] :is(.msg-row .msg-bubble:not(.fx),.abtn,.send-btn,button){text-shadow:var(--dent)}
+html[data-skin="wool"][data-mat] .msg-row .msg-bubble:not(.fx) :is(.msg-text,.msg-meta,.msg-edited-tag,.reply-quote .who,.reply-quote .txt){text-shadow:var(--dent)}
 html[data-skin="wool"][data-mat] :is(.msg-row.mine .msg-bubble,.abtn.primary,.send-btn,.thm-btn.pri,.panel-switch button.active,.auth-tabs button.active){--dent:0 -.5px 1.5px rgba(0,10,40,.8),0 0 6px rgba(0,14,55,.65)}
 html[data-skin="wool"][data-mat] :is(.icon-btn,.pill-btn,.ctx-item,.settings-fab,.select-btn,.jump-bottom-btn) svg{filter:drop-shadow(0 0 1px rgba(72,46,16,.75)) drop-shadow(0 0 4px rgba(128,98,58,.6))}
 /* v7 wool: room between the fur buttons */
@@ -109,3 +110,15 @@ html[data-skin="wool"][data-mat] .composer-input::placeholder{white-space:nowrap
 html[data-skin="wool"][data-mat] .composer-glass :is(.icon-btn,.send-btn){width:38px;height:38px;border-image-width:18px;border-image-outset:4px}
 html[data-skin="wool"][data-mat] .header-meta{gap:15px}
 html[data-skin="wool"][data-mat] .header-meta .pill{border-image-outset:4px}
+
+/* spoiler: the text is fully invisible, each style covers it with its own material */
+html[data-skin][data-skin] .spl:not(.open),html[data-skin][data-skin] .spl:not(.open) *{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important;-webkit-text-stroke:0!important}
+html[data-skin][data-skin] .spl:not(.open) :is(img,.mention){opacity:0}
+html[data-skin][data-skin] .spl:not(.open){animation:none;border-radius:8px;padding:1px 6px}
+html[data-skin="wool"][data-skin] .spl:not(.open){background:repeating-linear-gradient(55deg,rgba(255,255,255,.42) 0 2px,transparent 2px 6px),repeating-linear-gradient(-55deg,rgba(60,35,10,.34) 0 2px,transparent 2px 6px),#b98d62;box-shadow:0 0 0 2px #efe2c6,0 0 5px 4px rgba(239,226,198,.85),inset 0 3px 5px rgba(60,35,10,.45);border-radius:11px}
+html[data-skin="wool"][data-skin] .msg-row.mine .spl:not(.open){background-color:#efe2c6}
+html[data-skin="wood"][data-skin] .spl:not(.open){background:repeating-linear-gradient(2deg,rgba(40,16,2,.55) 0 1px,transparent 1px 4px,rgba(255,215,150,.2) 4px 5px,transparent 5px 9px),linear-gradient(#a56f3b,#6f431f);box-shadow:inset 0 1.5px 0 rgba(255,225,170,.65),inset 0 -2px 0 rgba(30,12,2,.7),0 2px 3px rgba(0,0,0,.5);border-radius:4px}
+html[data-skin="paper"][data-skin] .spl:not(.open){background:repeating-linear-gradient(-45deg,#d9b978 0 6px,#e9d09a 6px 12px);box-shadow:2px 2px 3px rgba(60,40,10,.4);border-radius:1px;border-inline:2px dashed #fbf3df}
+html[data-skin="glass"][data-skin] .spl:not(.open){background:linear-gradient(115deg,rgba(255,255,255,.55),rgba(255,255,255,.18) 40%,rgba(255,255,255,.38) 60%,rgba(255,255,255,.14));box-shadow:inset 0 1px 1px rgba(255,255,255,.9),inset 0 -1px 1px rgba(255,255,255,.35),0 2px 8px rgba(0,0,0,.3);border-radius:12px}
+/* baked (already tinted) background: no blend work on every resize */
+html[data-baked][data-mat] :is(body,.app,.settings,.auth-overlay,.srch-res,.cp-prev,.cp-app){background-blend-mode:normal!important}

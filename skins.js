@@ -42,7 +42,7 @@
     return P.roles.slice(0, 7).map((c) => { const g = (c[0] + c[1] + c[2]) / 3; return [0, 1, 2].map((i) => Math.max(0, Math.min(255, Math.round(g + (c[i] - g) * k)))); });
   }
   const pics = {};
-  const load = (n) => pics[n] || (pics[n] = new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => { delete pics[n]; rej(new Error(n)); }; i.src = 'skins/' + n + '.png'; }));
+  const load = (n, ext) => pics[n] || (pics[n] = new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => { delete pics[n]; rej(new Error(n)); }; i.src = 'skins/' + n + '.' + (ext || 'png'); }));
   function tint(img, col, base) { // keeps the shading, replaces the colour
     const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
     const x = c.getContext('2d'); x.drawImage(img, 0, 0);
@@ -53,16 +53,22 @@
     }
     x.putImageData(d, 0, 0); return c;
   }
-  const VARS = ['--mat-bg', '--mat-name', '--mat-ink', '--mat-ink2', '--mat-ink3', '--mat-link', '--mat-pink', '--mat-mine-ink', '--img', '--ai'];
+  const VARS = ['--mat-bg', '--mat-name', '--mat-ink', '--mat-ink2', '--mat-ink3', '--mat-link', '--mat-pink', '--mat-mine-ink', '--img', '--ai', '--bg'];
   async function paint() {
-    if (!isMat()) { lastKey = ''; job++; VARS.forEach((v) => root.style.removeProperty(v)); return; }
+    if (!isMat()) { delete root.dataset.baked; lastKey = ''; job++; VARS.forEach((v) => root.style.removeProperty(v)); return; }
     const c = custom ? roles(custom) : palette(), [bg, surf, acc, name, ink, link, pink] = c, key = cur + c.join(';');
     if (key === lastKey) return;
     lastKey = key; const mine = ++job;
     const lum = acc[0] * .3 + acc[1] * .59 + acc[2] * .11;
     [bg, name, ink, mix(ink, surf, .82), mix(ink, surf, .64), link, pink].forEach((v, i) => root.style.setProperty(VARS[i], css(v)));
     root.style.setProperty('--mat-mine-ink', lum > 150 ? '#211a14' : '#ffffff');
+    delete root.dataset.baked; root.style.removeProperty('--bg');
     try {
+      const tile = await load('bg-' + cur, 'jpg');
+      if (mine !== job) return;
+      const bc = document.createElement('canvas'); bc.width = tile.width; bc.height = tile.height;
+      const bx = bc.getContext('2d'); bx.drawImage(tile, 0, 0); bx.globalCompositeOperation = 'multiply'; bx.fillStyle = css(bg); bx.fillRect(0, 0, bc.width, bc.height);
+      root.style.setProperty('--bg', 'url(' + bc.toDataURL('image/jpeg', .85) + ') 0 0/' + { wool: 280, wood: 440, paper: 360 }[cur] + 'px'); root.dataset.baked = '1';
       const base = { wool: 228, wood: 74, paper: 240 }[cur], img = await load(cur + '-base'), a = tint(img, surf, base);
       let b;
       if (cur === 'wool') { b = tint(img, surf, base); b.getContext('2d').drawImage(tint(await load('wool-core'), acc, 180), 0, 0); }
