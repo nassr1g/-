@@ -2826,8 +2826,7 @@
       if (window.innerWidth !== baseW) { baseW = window.innerWidth; baseH = vv.height; }
       if (vv.height > baseH) baseH = vv.height;
       const was = open; open = vv.height < baseH - 120;
-      const root = document.documentElement.style;
-      if (open) root.setProperty('--app-h', vv.height + 'px'); else root.removeProperty('--app-h');
+      appEl.style.height = open ? vv.height + 'px' : ''; // on the frame only: a root variable restyled the whole page
       appEl.style.top = vv.offsetTop ? vv.offsetTop + 'px' : '';
       if (!open && window.scrollY) window.scrollTo(0, 0);
       if (open && !was) { if (document.activeElement === messageInput) dropPanels(); runOpen(); }
@@ -3772,7 +3771,7 @@
   window.FRChat = { expand: () => updateComposerExpanded(), closeEmoji: () => closeEmojiPanel(), sendSticker: (s) => queueMessage('ملصق', s), toast: showToast, sheet: openActionSheet, db: () => db, uid: () => myUid, online: () => !!(isConnected && firebaseReady) };
 
   function init() {
-    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-26.8'; bt.appendChild(bi); }
+    const bt = $('buildTag'); if (bt) { bt.textContent = 'رقم الإصدار: '; const bi = document.createElement('bdi'); bi.dir = 'ltr'; bi.textContent = '2026-12-26.9'; bt.appendChild(bi); }
     registerServiceWorker(); // offline shell + background sending: register as early as possible
     if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;

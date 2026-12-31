@@ -53,6 +53,9 @@
     }
     x.putImageData(d, 0, 0); return c;
   }
+  // images are handed to CSS as short blob: addresses (long data: strings made every style pass slow)
+  let urls = [];
+  const blobUrl = (c, type) => new Promise((res) => c.toBlob((b) => { const u = URL.createObjectURL(b); urls.push(u); res('url(' + u + ')'); }, type || 'image/png', .85));
   const VARS = ['--mat-bg', '--mat-name', '--mat-ink', '--mat-ink2', '--mat-ink3', '--mat-link', '--mat-pink', '--mat-mine-ink', '--img', '--ai', '--bg'];
   async function paint() {
     if (!isMat()) { delete root.dataset.baked; lastKey = ''; job++; VARS.forEach((v) => root.style.removeProperty(v)); return; }
@@ -60,7 +63,7 @@
     if (key === lastKey) return;
     lastKey = key; const mine = ++job;
     const lum = acc[0] * .3 + acc[1] * .59 + acc[2] * .11;
-    [bg, name, ink, mix(ink, surf, .82), mix(ink, surf, .64), link, pink].forEach((v, i) => root.style.setProperty(VARS[i], css(v)));
+    [bg, name, ink, mix(ink, surf, .82), mix(ink, surf, .76), link, pink].forEach((v, i) => root.style.setProperty(VARS[i], css(v)));
     root.style.setProperty('--mat-mine-ink', lum > 150 ? '#211a14' : '#ffffff');
     delete root.dataset.baked; root.style.removeProperty('--bg');
     try {
@@ -68,13 +71,18 @@
       if (mine !== job) return;
       const bc = document.createElement('canvas'); bc.width = tile.width; bc.height = tile.height;
       const bx = bc.getContext('2d'); bx.drawImage(tile, 0, 0); bx.globalCompositeOperation = 'multiply'; bx.fillStyle = css(bg); bx.fillRect(0, 0, bc.width, bc.height);
-      root.style.setProperty('--bg', 'url(' + bc.toDataURL('image/jpeg', .85) + ') 0 0/' + { wool: 280, wood: 440, paper: 360 }[cur] + 'px'); root.dataset.baked = '1';
+      const old = urls; urls = [];
+      const bgUrl = await blobUrl(bc, 'image/jpeg');
+      root.style.setProperty('--bg', bgUrl + ' 0 0/' + { wool: 280, wood: 440, paper: 360 }[cur] + 'px'); root.dataset.baked = '1';
       const base = { wool: 228, wood: 74, paper: 240 }[cur], img = await load(cur + '-base'), a = tint(img, surf, base);
       let b;
       if (cur === 'wool') { b = tint(img, surf, base); b.getContext('2d').drawImage(tint(await load('wool-core'), acc, 180), 0, 0); }
       else b = tint(img, acc, base);
       if (mine !== job) return;
-      root.style.setProperty('--img', 'url(' + a.toDataURL() + ')'); root.style.setProperty('--ai', 'url(' + b.toDataURL() + ')');
+      const ua = await blobUrl(a), ub = await blobUrl(b);
+      if (mine !== job) return;
+      root.style.setProperty('--img', ua); root.style.setProperty('--ai', ub);
+      setTimeout(() => old.forEach((u) => URL.revokeObjectURL(u)), 3000);
     } catch (e) { lastKey = ''; }
   }
   try { const t = localStorage.getItem('fr_theme'); if (t && t.indexOf('c_') === 0 && window.FRTheme) custom = FRTheme.parse(localStorage.getItem('fr_theme_v')); } catch (e) {}
